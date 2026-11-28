@@ -13,7 +13,7 @@ struct Args {
     /// Keep only item URLs matching (repeatable)
     #[arg(short, long, value_name = "PATTERN")]
     include: Vec<String>,
-    /// Drop item URLs matching (repeatable; wins over include)
+    /// Drop item URLs matching (Repeatable. Wins over include.)
     #[arg(short, long, value_name = "PATTERN")]
     exclude: Vec<String>,
     /// Scrape only links inside these elements
@@ -22,10 +22,10 @@ struct Args {
     /// Max items
     #[arg(short = 'n', long, value_name = "N", default_value_t = 100)]
     limit: usize,
-    /// File of item ids to drop, one per line; `-` = stdin
+    /// File containing item ids to drop, one per line (`-` for stdin)
     #[arg(long, value_name = "FILE")]
     seen: Option<String>,
-    /// Ignore any real feed on an HTML page
+    /// Ignore any real feed and scrape the feed from HTML
     #[arg(long)]
     force_scrape: bool,
     /// Output format (RSS drops the `_html2feed` source field)

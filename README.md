@@ -18,11 +18,11 @@ cargo install html2feed-cli
 html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
-  -e, --exclude <PATTERN>   drop item URLs matching (repeatable; wins over include)
+  -e, --exclude <PATTERN>   drop item URLs matching (Repeatable. Wins over include.)
   -s, --selector <CSS>      scrape only links inside these elements
   -n, --limit <N>           max items [default: 100]
-      --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
-      --force-scrape        ignore any real feed on an HTML page
+      --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
+      --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
       --pretty              pretty-print JSON
 ```
