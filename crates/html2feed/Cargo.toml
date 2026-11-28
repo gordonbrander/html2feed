@@ -1,9 +1,14 @@
 [package]
 name = "html2feed"
 version = "0.1.0"
-description = "Turn any URL into a JSON Feed: the site's own feed, or one scraped from its links and sitemap."
+description = "Turn any URL into an RSS feed"
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["web-programming", "parser-implementations"]
 
 [dependencies]
 feed-rs = { workspace = true }
