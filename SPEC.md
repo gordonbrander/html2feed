@@ -302,10 +302,9 @@ html2feed [OPTIONS] <URL>
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
       --force-scrape        ignore any real feed on an HTML page
-      --pretty              pretty-print JSON
 ```
 
-- stdout: one JSON Feed document, compact unless `--pretty`, trailing newline.
+- stdout: one JSON Feed document, pretty when stdout is a terminal, else compact (one line), trailing newline.
 - stderr: on error, `html2feed: <Error display>`; nothing on success.
 - Exit: 0 success (including empty feed), 1 runtime error, 2 usage error (clap default).
 - `--seen` file: lines trimmed; blank lines and lines starting with `#` ignored. Unreadable file → exit 1.

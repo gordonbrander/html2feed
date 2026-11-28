@@ -24,8 +24,9 @@ html2feed [OPTIONS] <URL>
       --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
       --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
-      --pretty              pretty-print JSON
 ```
+
+JSON is pretty-printed in a terminal and compact (one line) when piped.
 
 ```sh
 html2feed https://www.anthropic.com/research \

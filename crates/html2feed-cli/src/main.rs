@@ -1,7 +1,7 @@
 use clap::Parser;
 use html2feed::{Options, client, feed_for, to_rss};
 use std::collections::HashSet;
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
 
 /// Print a JSON Feed for any URL: its own feed, the feed it links to, or one
@@ -28,12 +28,10 @@ struct Args {
     /// Ignore any real feed and scrape the feed from HTML
     #[arg(long)]
     force_scrape: bool,
-    /// Output format (RSS drops the `_html2feed` source field)
+    /// Output format (RSS drops the `_html2feed` source field). JSON is
+    /// pretty in a terminal, one line when piped.
     #[arg(long, value_enum, default_value_t = Format::Json)]
     format: Format,
-    /// Pretty-print JSON (no effect on RSS)
-    #[arg(long)]
-    pretty: bool,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -79,10 +77,12 @@ async fn main() -> ExitCode {
     };
     match feed_for(&client(), &args.url, &opts).await {
         Ok(feed) => {
-            let out = match (args.format, args.pretty) {
-                (Format::Rss, _) => to_rss(&feed),
-                (Format::Json, true) => serde_json::to_string_pretty(&feed).expect("serializes"),
-                (Format::Json, false) => serde_json::to_string(&feed).expect("serializes"),
+            let out = match args.format {
+                Format::Rss => to_rss(&feed),
+                Format::Json if std::io::stdout().is_terminal() => {
+                    serde_json::to_string_pretty(&feed).expect("serializes")
+                }
+                Format::Json => serde_json::to_string(&feed).expect("serializes"),
             };
             println!("{out}");
             ExitCode::SUCCESS
