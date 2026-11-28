@@ -1,5 +1,5 @@
 use clap::Parser;
-use html2feed::{Options, client, feed_for};
+use html2feed::{Options, client, feed_for, to_rss};
 use std::collections::HashSet;
 use std::io::Read;
 use std::process::ExitCode;
@@ -28,9 +28,18 @@ struct Args {
     /// Ignore any real feed on an HTML page
     #[arg(long)]
     force_scrape: bool,
-    /// Pretty-print JSON
+    /// Output format (RSS drops the `_html2feed` source field)
+    #[arg(long, value_enum, default_value_t = Format::Json)]
+    format: Format,
+    /// Pretty-print JSON (no effect on RSS)
     #[arg(long)]
     pretty: bool,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Format {
+    Json,
+    Rss,
 }
 
 fn read_seen(file: &str) -> std::io::Result<HashSet<String>> {
@@ -70,11 +79,12 @@ async fn main() -> ExitCode {
     };
     match feed_for(&client(), &args.url, &opts).await {
         Ok(feed) => {
-            let json = match args.pretty {
-                true => serde_json::to_string_pretty(&feed),
-                false => serde_json::to_string(&feed),
+            let out = match (args.format, args.pretty) {
+                (Format::Rss, _) => to_rss(&feed),
+                (Format::Json, true) => serde_json::to_string_pretty(&feed).expect("serializes"),
+                (Format::Json, false) => serde_json::to_string(&feed).expect("serializes"),
             };
-            println!("{}", json.expect("Feed always serializes"));
+            println!("{out}");
             ExitCode::SUCCESS
         }
         Err(e) => {
