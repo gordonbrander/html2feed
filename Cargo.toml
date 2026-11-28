@@ -20,5 +20,6 @@ thiserror = "2"
 flate2 = "1.1"
 encoding_rs = "0.8"
 jiff = { version = "1", features = ["serde"] }
+rss = { version = "2.1", default-features = false }
 wiremock = "0.6"
 clap = { version = "4.6", features = ["derive"] }

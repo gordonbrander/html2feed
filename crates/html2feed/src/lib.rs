@@ -13,8 +13,10 @@ mod fetch;
 mod filter;
 mod html;
 mod model;
+mod rss;
 mod sitemap;
 
+pub use self::rss::to_rss;
 pub use classify::{Kind, classify};
 pub use error::Error;
 pub use feed::{from_feed_rs, parse_feed};

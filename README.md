@@ -21,6 +21,7 @@ html2feed [OPTIONS] <URL>
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
       --force-scrape        ignore any real feed on an HTML page
+      --format <FORMAT>     json (default) or rss
       --pretty              pretty-print JSON
 ```
 
@@ -32,7 +33,7 @@ html2feed https://www.anthropic.com/research \
 
 Patterns are globs matched against origin + path (no query; a leading `www.` is ignored). `*` matches within one path segment, `**` matches across segments, and a pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
 
-Output: the JSON Feed goes to stdout. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). An empty feed counts as success. The `_html2feed` field says where the items came from: `feed`, `discovered`, `scrape` or `sitemap`.
+Output: the JSON Feed goes to stdout. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). An empty feed counts as success. The `_html2feed` field says where the items came from: `feed`, `discovered`, `scrape` or `sitemap`. `--format rss` prints RSS 2.0 instead, without that field.
 
 Item ids are canonical URLs (or the source feed's own ids), so they stay the same from one run to the next.
 
@@ -55,7 +56,7 @@ let feed = html2feed::feed_for(&html2feed::client(), "https://example.com/blog",
 println!("{}", serde_json::to_string(&feed)?);
 ```
 
-The steps behind `feed_for` are pure functions, exported for callers who bring their own HTTP client or cached pages: `classify`, `parse_feed`, `discover_feed_links`, `parse_listing`, `parse_sitemap`, `Filter`, `glob_match` and `finish`.
+The steps behind `feed_for` are pure functions, exported for callers who bring their own HTTP client or cached pages: `classify`, `parse_feed`, `discover_feed_links`, `parse_listing`, `parse_sitemap`, `Filter`, `glob_match`, `finish` and `to_rss`.
 
 ## Development
 

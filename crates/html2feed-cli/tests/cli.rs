@@ -49,6 +49,19 @@ async fn success_prints_feed() {
 }
 
 #[tokio::test]
+async fn rss_format() {
+    let server = server().await;
+    let out = html2feed(
+        &["--format", "rss", &format!("{}/rss.xml", server.uri())],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.starts_with("<?xml"), "{stdout}");
+    assert!(stdout.contains("<guid>https://a.com/2</guid>"), "{stdout}");
+}
+
+#[tokio::test]
 async fn seen_from_stdin() {
     let server = server().await;
     let out = html2feed(
@@ -81,6 +94,12 @@ fn usage_error_exits_2() {
     assert_eq!(html2feed(&[], "").status.code(), Some(2));
     assert_eq!(
         html2feed(&["--limit", "x", "https://a.com/"], "")
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        html2feed(&["--format", "xml", "https://a.com/"], "")
             .status
             .code(),
         Some(2)
