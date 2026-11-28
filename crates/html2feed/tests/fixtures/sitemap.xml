@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+  <url><loc>https://example.com/research/alpha</loc><lastmod>2026-11-10</lastmod></url>
+  <url><loc>https://example.com/research/beta/</loc><lastmod>2026-11-12T09:30:00+00:00</lastmod></url>
+  <url>
+    <loc>https://example.com/research/gamma?lang=en</loc>
+    <lastmod>2026-01-01</lastmod>
+    <news:news>
+      <news:publication_date>2026-11-14T00:00:00Z</news:publication_date>
+      <news:title>Gamma, the news title</news:title>
+    </news:news>
+  </url>
+  <url><loc>https://example.com/about</loc></url>
+  <url><loc>  </loc></url>
+</urlset>

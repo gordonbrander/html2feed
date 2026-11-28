@@ -1,0 +1,24 @@
+[package]
+name = "html2feed"
+version = "0.1.0"
+description = "Turn any URL into a JSON Feed: the site's own feed, or one scraped from its links and sitemap."
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+feed-rs = { workspace = true }
+reqwest = { workspace = true }
+scraper = { workspace = true }
+roxmltree = { workspace = true }
+url = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
+thiserror = { workspace = true }
+flate2 = { workspace = true }
+encoding_rs = { workspace = true }
+jiff = { workspace = true }
+
+[dev-dependencies]
+wiremock = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

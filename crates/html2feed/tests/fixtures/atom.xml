@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/">
+  <title>Atom Example</title>
+  <link rel="self" href="/feed.atom"/>
+  <link rel="alternate" href="/"/>
+  <id>urn:example:feed</id>
+  <updated>2026-11-01T00:00:00Z</updated>
+  <entry>
+    <title>Note one</title>
+    <link href="/notes/one"/>
+    <id>urn:uuid:1</id>
+    <published>2026-11-01T00:00:00Z</published>
+    <updated>2026-11-02T00:00:00Z</updated>
+    <content type="html">&lt;p&gt;Hello&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Note two</title>
+    <link rel="alternate" href="notes/two#frag"/>
+    <updated>2026-10-15T14:30:00+02:00</updated>
+    <summary>  Second note  </summary>
+  </entry>
+</feed>

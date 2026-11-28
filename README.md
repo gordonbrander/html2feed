@@ -1,0 +1,67 @@
+# html2feed
+
+Turn any URL into a [JSON Feed](https://jsonfeed.org/version/1.1). If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed built from the page's links, dated from the site's sitemap. Sitemap URLs work too.
+
+A Rust library (`html2feed`) and a CLI (`html2feed-cli`, binary `html2feed`).
+
+## Install
+
+```sh
+cargo install html2feed-cli
+```
+
+## Usage
+
+```
+html2feed [OPTIONS] <URL>
+
+  -i, --include <PATTERN>   keep only item URLs matching (repeatable)
+  -e, --exclude <PATTERN>   drop item URLs matching (repeatable; wins over include)
+  -s, --selector <CSS>      scrape only links inside these elements
+  -n, --limit <N>           max items [default: 100]
+      --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
+      --force-scrape        ignore any real feed on an HTML page
+      --pretty              pretty-print JSON
+```
+
+```sh
+html2feed https://www.anthropic.com/research \
+  -i 'https://www.anthropic.com/research/**' \
+  -e 'https://www.anthropic.com/research/team/**' | jq '.items[].title'
+```
+
+Patterns are globs matched against origin + path (no query; a leading `www.` is ignored). `*` matches within one path segment, `**` matches across segments, and a pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
+
+Output: the JSON Feed goes to stdout. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). An empty feed counts as success. The `_html2feed` field says where the items came from: `feed`, `discovered`, `scrape` or `sitemap`.
+
+Item ids are canonical URLs (or the source feed's own ids), so they stay the same from one run to the next.
+
+### New items since the last run
+
+html2feed keeps no state. Pass it the ids you've already seen:
+
+```sh
+touch ids.txt
+html2feed --seen ids.txt "$URL" | tee out.json | jq -r '.items[].id' >> ids.txt
+```
+
+## Library
+
+```rust
+let feed = html2feed::feed_for(&html2feed::client(), "https://example.com/blog", &html2feed::Options {
+    include: vec!["https://example.com/blog/*".into()],
+    ..Default::default()
+}).await?;
+println!("{}", serde_json::to_string(&feed)?);
+```
+
+The steps behind `feed_for` are pure functions, exported for callers who bring their own HTTP client or cached pages: `classify`, `parse_feed`, `discover_feed_links`, `parse_listing`, `parse_sitemap`, `Filter`, `glob_match` and `finish`.
+
+## Development
+
+```sh
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo test -- --ignored   # live smoke tests (network)
+```
+
+See `PRD.md` and `SPEC.md` for the design.

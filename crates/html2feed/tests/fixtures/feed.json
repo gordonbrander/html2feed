@@ -1,0 +1,9 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "JSON Example",
+  "home_page_url": "https://j.example.com/",
+  "items": [
+    {"id": "j1", "url": "https://j.example.com/j1", "title": "Json one", "date_published": "2026-11-05T08:00:00Z", "content_html": "<p>One</p>"},
+    {"id": "j2", "url": "https://j.example.com/j2", "title": "Json two", "date_published": "2026-11-06T08:00:00Z"}
+  ]
+}
