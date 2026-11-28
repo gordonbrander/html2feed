@@ -27,8 +27,7 @@ pub fn client() -> reqwest::Client {
         .expect("static client config")
 }
 
-/// GET `url` → (final URL after redirects, Content-Type, body). Non-2xx is an
-/// error; bodies over 20 MiB are refused; gzip files (`.xml.gz`) are unpacked.
+/// GET `url`. Returns final URL, Content-Type and body. Fails on non-2xx or bodies over 20 MiB. Unpacks `.xml.gz`.
 pub async fn get(
     client: &reqwest::Client,
     url: &Url,
@@ -79,7 +78,7 @@ pub async fn get(
 
 /// Decode HTML by the Content-Type charset, else UTF-8 (lossy).
 pub fn decode_html(content_type: Option<&str>, body: &[u8]) -> String {
-    // ponytail: ignores <meta charset>; sniff the first 1 KiB for it if non-UTF-8 sites without a header charset show up.
+    // ponytail: ignores <meta charset>. Sniff the first 1 KiB for it if non-UTF-8 sites without a header charset show up.
     let enc = content_type
         .and_then(|c| c.split(';').find_map(|p| p.trim().strip_prefix("charset=")))
         .and_then(|l| encoding_rs::Encoding::for_label(l.trim_matches('"').as_bytes()))

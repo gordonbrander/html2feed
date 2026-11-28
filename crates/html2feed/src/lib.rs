@@ -6,6 +6,8 @@
 //! [`parse_sitemap`], [`Filter`]) are pure and exported, for callers who bring
 //! their own HTTP client or cached bytes.
 
+#![warn(missing_docs)]
+
 mod classify;
 mod error;
 mod feed;
@@ -34,11 +36,12 @@ use sitemap::Queue;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
+/// Options for [`feed_for`].
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Keep only item URLs matching one of these globs (see [`glob_match`]).
     pub include: Vec<String>,
-    /// Drop item URLs matching one of these globs; wins over `include`.
+    /// Drop item URLs matching one of these globs. Wins over `include`.
     pub exclude: Vec<String>,
     /// CSS selector: scrape only links inside matching elements.
     pub selector: Option<String>,
@@ -88,7 +91,7 @@ pub async fn feed_for(client: &reqwest::Client, url: &str, opts: &Options) -> Re
                 false => discover_feed_links(&html, &final_url),
             };
             match links.first() {
-                // Feed wins; if it fails, that's the error (--force-scrape is the escape hatch).
+                // Feed wins. If it fails, return that error. `--force-scrape` is the escape hatch.
                 Some(link) => {
                     let (feed_url, _, body) = get(client, link).await?;
                     from_feed(&body, &feed_url, opts, SourceKind::Discovered)?
@@ -148,7 +151,7 @@ async fn from_sitemap(
     opts: &Options,
 ) -> Result<Feed, Error> {
     let filter = same_host_filter(url, opts);
-    // The root is already fetched; marking it visited ends cycles back to it.
+    // The root is already fetched. Mark it visited to end cycles back to it.
     let mut queue = Queue::default();
     queue.mark_visited(url);
     let mut items: Vec<Item> = Vec::new();
@@ -197,9 +200,7 @@ async fn from_sitemap(
     })
 }
 
-/// True when no unread child sitemap can hold an item newer than the current
-/// `limit`-th newest: the queue is empty, or every child left is dated and
-/// older than it.
+/// True when no unread child sitemap can have an item newer than the `limit`-th newest so far.
 fn nothing_left_can_win(queue: &Queue, items: &[Item], limit: usize) -> bool {
     if queue.is_empty() || limit == 0 {
         return true;
@@ -217,7 +218,7 @@ fn nothing_left_can_win(queue: &Queue, items: &[Item], limit: usize) -> bool {
 
 /// Date scraped items from the site's sitemap. Never fails: any error is skipped.
 async fn enrich(client: &reqwest::Client, page: &Url, items: &mut [Item]) {
-    // ponytail: enrichment errors are swallowed silently; surface them as warnings if debugging sites gets painful.
+    // ponytail: enrichment errors are dropped silently. Surface them as warnings if debugging sites gets painful.
     let mut wanted: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, item) in items.iter().enumerate() {
         if item.date_published.is_none()

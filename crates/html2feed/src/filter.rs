@@ -1,7 +1,6 @@
 use url::Url;
 
-/// Resolve `href` against `base`; keep only http(s); drop the fragment, keep
-/// the query. The result is an item id.
+/// Resolve `href` against `base` into an item id. Only http(s). The fragment is dropped and the query kept.
 pub fn canonical_url(href: &str, base: &Url) -> Option<String> {
     let mut url = base.join(href.trim()).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -52,10 +51,23 @@ fn tokenize(pattern: &str) -> Vec<Tok<'_>> {
     toks
 }
 
-/// Glob match, anchored at both ends. `*` matches any run without `/`, `**`
-/// any run at all; everything else is literal.
+/// True if `text` matches the glob `pattern`.
+///
+/// - Patterns match the whole text.
+/// - `*` matches within one path segment. It does not match `/`.
+/// - `**` matches across segments.
+/// - All other characters are literal. So a pattern with no wildcard must match exactly.
+///
+/// [`Filter`] matches patterns against [`match_key`]: origin + path, no query, leading `www.` ignored.
+///
+/// ```
+/// use html2feed::glob_match;
+/// assert!(glob_match("https://example.com/blog/*", "https://example.com/blog/post"));
+/// assert!(!glob_match("https://example.com/blog/*", "https://example.com/blog/a/b"));
+/// assert!(glob_match("https://example.com/blog/**", "https://example.com/blog/a/b"));
+/// ```
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    // ponytail: exponential on pathological patterns like **a**a**a; memoize on (token, pos) if that ever shows up.
+    // ponytail: exponential on patterns like **a**a**a. Memoize on (token, pos) if that shows up.
     fn go(toks: &[Tok], text: &str) -> bool {
         match toks.split_first() {
             None => text.is_empty(),
@@ -74,16 +86,19 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     go(&tokenize(pattern), text)
 }
 
-/// Which item URLs to keep. Exclude wins over include; with no include, only
-/// `same_host` (when set) is kept.
+/// Which item URLs to keep. Exclude wins over include. With no include, only `same_host` is kept, if set.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
+    /// Keep URLs that match one of these globs.
     pub include: Vec<String>,
+    /// Drop URLs that match one of these globs.
     pub exclude: Vec<String>,
+    /// If `include` is empty, keep only this host.
     pub same_host: Option<String>,
 }
 
 impl Filter {
+    /// Make a filter. A leading `www.` in patterns and host is ignored.
     pub fn new(include: &[String], exclude: &[String], same_host: Option<&str>) -> Self {
         Filter {
             include: include.iter().map(|p| strip_www(p)).collect(),
@@ -92,6 +107,7 @@ impl Filter {
         }
     }
 
+    /// True if `url` passes the filter.
     pub fn keep(&self, url: &Url) -> bool {
         let key = match_key(url);
         if self.exclude.iter().any(|p| glob_match(p, &key)) {
@@ -109,7 +125,7 @@ impl Filter {
         }
     }
 
-    /// `keep` for a URL string; unparseable URLs are dropped.
+    /// `keep` for a URL string. Unparseable URLs are dropped.
     pub fn keep_str(&self, url: &str) -> bool {
         Url::parse(url).is_ok_and(|u| self.keep(&u))
     }

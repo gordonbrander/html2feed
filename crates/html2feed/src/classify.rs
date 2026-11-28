@@ -1,7 +1,9 @@
 /// What a fetched body is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// An HTML page.
     Html,
+    /// A sitemap. Either a `<urlset>` or a `<sitemapindex>`.
     Sitemap,
     /// RSS, Atom or JSON Feed, or something feed-rs will reject.
     Feed,

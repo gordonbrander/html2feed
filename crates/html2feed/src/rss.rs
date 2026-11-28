@@ -4,8 +4,7 @@ use quick_xml::escape::escape;
 
 const CONTENT_NS: &str = "http://purl.org/rss/1.0/modules/content/";
 
-/// The feed as an RSS 2.0 document. The `_html2feed` source extension is
-/// dropped; JSON Feed is the lossless format.
+/// The feed as an RSS 2.0 document. The `_html2feed` extension is dropped. Use JSON Feed for lossless output.
 pub fn to_rss(feed: &Feed) -> String {
     let mut s = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:content="{CONTENT_NS}"><channel>"#
@@ -21,7 +20,7 @@ pub fn to_rss(feed: &Feed) -> String {
         s.push_str("<item>");
         el(&mut s, "title", i.title.as_deref());
         el(&mut s, "link", i.url.as_deref());
-        // isPermaLink defaults to true; only say so when it isn't.
+        // isPermaLink defaults to true. Only set it when it is false.
         let attr = match i.url.as_deref() == Some(i.id.as_str()) {
             true => "",
             false => r#" isPermaLink="false""#,
