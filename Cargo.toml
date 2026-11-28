@@ -5,6 +5,10 @@ members = ["crates/html2feed", "crates/html2feed-cli"]
 [workspace.package]
 edition = "2024"
 license = "MIT"
+rust-version = "1.85"
+repository = "https://github.com/gordonbrander/html2feed"
+readme = "README.md"
+keywords = ["rss", "atom", "jsonfeed", "feed", "scraper"]
 
 [workspace.dependencies]
 html2feed = { path = "crates/html2feed", version = "0.1" }

@@ -1,6 +1,8 @@
 # html2feed
 
-Turn any URL into an RSS or [JSON Feed](https://jsonfeed.org/version/1.1). If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed built from the page's links, dated from the site's sitemap. Sitemap URLs work too.
+Turn any URL into an RSS or [JSON Feed](https://jsonfeed.org/version/1.1).
+
+If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed scraped and built from the page's links and sitemap.
 
 A Rust library (`html2feed`) and a CLI (`html2feed-cli`, binary `html2feed`).
 
@@ -16,14 +18,15 @@ cargo install html2feed-cli
 html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
-  -e, --exclude <PATTERN>   drop item URLs matching (repeatable; wins over include)
+  -e, --exclude <PATTERN>   drop item URLs matching (Repeatable. Wins over include.)
   -s, --selector <CSS>      scrape only links inside these elements
   -n, --limit <N>           max items [default: 100]
-      --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
-      --force-scrape        ignore any real feed on an HTML page
+      --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
+      --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
-      --pretty              pretty-print JSON
 ```
+
+JSON is pretty-printed in a terminal and compact (one line) when piped.
 
 ```sh
 html2feed https://www.anthropic.com/research \
@@ -48,6 +51,8 @@ html2feed --seen ids.txt "$URL" | tee out.json | jq -r '.items[].id' >> ids.txt
 
 ## Library
 
+the `html2feed` crate offers a library you can use in your own projects:
+
 ```rust
 let feed = html2feed::feed_for(&html2feed::client(), "https://example.com/blog", &html2feed::Options {
     include: vec!["https://example.com/blog/*".into()],
@@ -64,5 +69,3 @@ The steps behind `feed_for` are pure functions, exported for callers who bring t
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cargo test -- --ignored   # live smoke tests (network)
 ```
-
-See `PRD.md` and `SPEC.md` for the design.

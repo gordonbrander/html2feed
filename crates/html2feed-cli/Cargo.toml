@@ -1,9 +1,14 @@
 [package]
 name = "html2feed-cli"
 version = "0.1.0"
-description = "CLI for html2feed: print a JSON Feed for any URL."
+description = "Turn any URL into an RSS feed"
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities", "web-programming"]
 
 [[bin]]
 name = "html2feed"
