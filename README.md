@@ -1,6 +1,6 @@
 # html2feed
 
-Turn any URL into a [JSON Feed](https://jsonfeed.org/version/1.1). If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed built from the page's links, dated from the site's sitemap. Sitemap URLs work too.
+Turn any URL into an RSS or [JSON Feed](https://jsonfeed.org/version/1.1). If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed built from the page's links, dated from the site's sitemap. Sitemap URLs work too.
 
 A Rust library (`html2feed`) and a CLI (`html2feed-cli`, binary `html2feed`).
 
