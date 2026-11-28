@@ -2,6 +2,9 @@ use crate::Error;
 use crate::fetch::get;
 use crate::filter::match_key;
 use jiff::Timestamp;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::Event;
+use quick_xml::reader::Reader;
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use url::Url;
@@ -46,47 +49,142 @@ pub fn parse_sitemap(xml: &str) -> Result<Sitemap, Error> {
     })
 }
 
+// Field slots of an `Entry`.
+const LOC: usize = 0;
+const LASTMOD: usize = 1;
+const NEWS_DATE: usize = 2;
+const NEWS_TITLE: usize = 3;
+
+/// One `<url>` or `<sitemap>`: the raw text of the first element of each
+/// field found inside it, and whether its first `<news:news>` was seen.
+#[derive(Default)]
+struct Entry {
+    fields: [Option<String>; 4],
+    news: bool,
+}
+
+fn entry_tag(root: &Option<String>) -> &'static str {
+    match root.as_deref() {
+        Some("sitemapindex") => "sitemap",
+        _ => "url",
+    }
+}
+
+/// Append `s` to the field being captured, if `depth` is its element's.
+fn push_text(capture: Option<(usize, usize)>, entries: &mut [Entry], depth: usize, s: &str) {
+    if let (Some((d, f)), Some(e)) = (capture, entries.last_mut())
+        && d == depth
+        && let Some(t) = &mut e.fields[f]
+    {
+        t.push_str(s);
+    }
+}
+
 fn parse(xml: &str) -> Result<Sitemap, String> {
-    let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
-    let root = doc.root_element();
-    let child_text = |n: roxmltree::Node, name: &str| {
-        n.descendants()
-            .find(|c| c.is_element() && c.tag_name().name() == name)
-            .and_then(|c| c.text())
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .map(String::from)
+    let mut reader = Reader::from_str(xml);
+    // Local names of the open elements: [root, entry, ...].
+    let mut path: Vec<String> = Vec::new();
+    let mut root: Option<String> = None;
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut in_news = false;
+    // (path depth of the element being captured, field slot).
+    let mut capture: Option<(usize, usize)> = None;
+    loop {
+        let ev = reader.read_event().map_err(|e| e.to_string())?;
+        match &ev {
+            Event::Start(e) | Event::Empty(e) => {
+                let name = e.local_name().as_ref().to_string();
+                match path.len() {
+                    0 if root.is_some() => return Err("more than one root element".into()),
+                    0 => root = Some(name.clone()),
+                    1 => {
+                        if name == entry_tag(&root) {
+                            entries.push(Entry::default());
+                        }
+                    }
+                    depth => {
+                        let in_entry = path[1] == entry_tag(&root);
+                        if let (true, Some(entry)) = (in_entry, entries.last_mut()) {
+                            // Only <news:news> children, so <image:title> etc. don't leak in.
+                            if depth == 2 && name == "news" && !entry.news {
+                                entry.news = true;
+                                in_news = true;
+                            }
+                            let slot = match name.as_str() {
+                                "loc" => Some(LOC),
+                                "lastmod" => Some(LASTMOD),
+                                "publication_date" if in_news => Some(NEWS_DATE),
+                                "title" if in_news => Some(NEWS_TITLE),
+                                _ => None,
+                            };
+                            if let Some(f) = slot
+                                && capture.is_none()
+                                && entry.fields[f].is_none()
+                            {
+                                entry.fields[f] = Some(String::new());
+                                capture = Some((depth + 1, f));
+                            }
+                        }
+                    }
+                }
+                match ev {
+                    Event::Start(_) => path.push(name),
+                    _ => capture = None,
+                }
+            }
+            Event::End(_) => {
+                path.pop();
+                if capture.is_some_and(|(d, _)| d > path.len()) {
+                    capture = None;
+                }
+                if path.len() <= 2 {
+                    in_news = false;
+                }
+            }
+            Event::Text(t) => push_text(capture, &mut entries, path.len(), &t.xml10_content()),
+            Event::CData(t) => push_text(capture, &mut entries, path.len(), &t.xml10_content()),
+            Event::GeneralRef(r) => {
+                let resolved = match r.resolve_char_ref().map_err(|e| e.to_string())? {
+                    Some(c) => c.to_string(),
+                    None => resolve_predefined_entity(r)
+                        .ok_or_else(|| format!("unknown entity &{};", &**r))?
+                        .to_string(),
+                };
+                push_text(capture, &mut entries, path.len(), &resolved);
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let Some(root) = root else {
+        return Err("no root element".into());
     };
-    let entries = |tag: &'static str| {
-        root.children()
-            .filter(move |n| n.is_element() && n.tag_name().name() == tag)
-            .filter_map(move |n| Some((n, child_text(n, "loc")?)))
-    };
-    if root.tag_name().name() == "sitemapindex" {
+    if !path.is_empty() {
+        return Err(format!("unclosed element <{}>", path[path.len() - 1]));
+    }
+    let text = |s: Option<String>| s.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let entries = entries.into_iter().filter_map(|e| {
+        let [loc, lastmod, date, title] = e.fields;
+        Some((text(loc)?, text(lastmod), text(date), text(title)))
+    });
+    if root == "sitemapindex" {
         return Ok(Sitemap::Index(
-            entries("sitemap")
-                .map(|(n, loc)| SitemapRef {
+            entries
+                .map(|(loc, lastmod, ..)| SitemapRef {
                     loc,
-                    lastmod: child_text(n, "lastmod").and_then(|s| parse_lastmod(&s)),
+                    lastmod: lastmod.and_then(|s| parse_lastmod(&s)),
                 })
                 .collect(),
         ));
     }
     Ok(Sitemap::Urls(
-        entries("url")
-            .map(|(n, loc)| {
-                // Only <news:news> children, so <image:title> etc. don't leak in.
-                let news = n
-                    .children()
-                    .find(|c| c.is_element() && c.tag_name().name() == "news");
-                let news_text = |name| news.and_then(|nn| child_text(nn, name));
-                SitemapUrl {
-                    loc,
-                    lastmod: news_text("publication_date")
-                        .and_then(|s| parse_lastmod(&s))
-                        .or_else(|| child_text(n, "lastmod").and_then(|s| parse_lastmod(&s))),
-                    title: news_text("title").map(|t| crate::normalize_ws(&t)),
-                }
+        entries
+            .map(|(loc, lastmod, date, title)| SitemapUrl {
+                loc,
+                lastmod: date
+                    .and_then(|s| parse_lastmod(&s))
+                    .or_else(|| lastmod.and_then(|s| parse_lastmod(&s))),
+                title: title.map(|t| crate::normalize_ws(&t)),
             })
             .collect(),
     ))
@@ -238,6 +336,19 @@ mod tests {
         assert_eq!(refs[0].loc, "/sitemap-old.xml");
         assert_eq!(refs[1].lastmod, ts("2026-11-15T00:00:00Z"));
         assert!(parse_sitemap("<html>").is_err());
+    }
+
+    #[test]
+    fn entities_and_cdata() {
+        let xml = r#"<urlset><url><loc>https://a.com/?a=1&amp;b=&#50;</loc>
+            <news><title><![CDATA[A & B]]></title></news></url></urlset>"#;
+        let Sitemap::Urls(urls) = parse_sitemap(xml).unwrap() else {
+            panic!("expected urlset")
+        };
+        assert_eq!(urls[0].loc, "https://a.com/?a=1&b=2");
+        assert_eq!(urls[0].title.as_deref(), Some("A & B"));
+        assert!(parse_sitemap("").is_err());
+        assert!(parse_sitemap("<urlset><url></urlset>").is_err());
     }
 
     #[test]

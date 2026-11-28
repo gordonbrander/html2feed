@@ -1,41 +1,49 @@
 use crate::model::Feed;
 use jiff::tz::TimeZone;
+use quick_xml::escape::escape;
 
 const CONTENT_NS: &str = "http://purl.org/rss/1.0/modules/content/";
 
 /// The feed as an RSS 2.0 document. The `_html2feed` source extension is
 /// dropped; JSON Feed is the lossless format.
 pub fn to_rss(feed: &Feed) -> String {
-    let items = feed
-        .items
-        .iter()
-        .map(|i| ::rss::Item {
-            title: i.title.clone(),
-            link: i.url.clone(),
-            guid: Some(::rss::Guid {
-                value: i.id.clone(),
-                permalink: i.url.as_deref() == Some(i.id.as_str()),
-            }),
-            pub_date: i.date_published.and_then(|ts| {
-                jiff::fmt::rfc2822::to_string(&ts.to_zoned_datetime(TimeZone::UTC)).ok()
-            }),
-            description: i.summary.clone(),
-            content: i.content_html.clone(),
-            ..Default::default()
-        })
-        .collect();
-    ::rss::Channel {
-        title: feed.title.clone(),
-        link: feed
-            .home_page_url
-            .clone()
-            .unwrap_or_else(|| feed.source.source_url.clone()),
-        description: feed.title.clone(),
-        namespaces: [("content".to_string(), CONTENT_NS.to_string())].into(),
-        items,
-        ..Default::default()
+    let mut s = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:content="{CONTENT_NS}"><channel>"#
+    );
+    let link = feed
+        .home_page_url
+        .as_deref()
+        .unwrap_or(&feed.source.source_url);
+    el(&mut s, "title", Some(&feed.title));
+    el(&mut s, "link", Some(link));
+    el(&mut s, "description", Some(&feed.title));
+    for i in &feed.items {
+        s.push_str("<item>");
+        el(&mut s, "title", i.title.as_deref());
+        el(&mut s, "link", i.url.as_deref());
+        // isPermaLink defaults to true; only say so when it isn't.
+        let attr = match i.url.as_deref() == Some(i.id.as_str()) {
+            true => "",
+            false => r#" isPermaLink="false""#,
+        };
+        s.push_str(&format!("<guid{attr}>{}</guid>", escape(&i.id)));
+        let date = i.date_published.and_then(|ts| {
+            jiff::fmt::rfc2822::to_string(&ts.to_zoned_datetime(TimeZone::UTC)).ok()
+        });
+        el(&mut s, "pubDate", date.as_deref());
+        el(&mut s, "description", i.summary.as_deref());
+        el(&mut s, "content:encoded", i.content_html.as_deref());
+        s.push_str("</item>");
     }
-    .to_string()
+    s.push_str("</channel></rss>");
+    s
+}
+
+/// Append `<tag>text</tag>`, escaped, or nothing when there's no text.
+fn el(s: &mut String, tag: &str, text: Option<&str>) {
+    if let Some(t) = text {
+        s.push_str(&format!("<{tag}>{}</{tag}>", escape(t)));
+    }
 }
 
 #[cfg(test)]
