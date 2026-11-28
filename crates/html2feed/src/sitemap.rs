@@ -9,22 +9,32 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use url::Url;
 
+/// A parsed sitemap.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sitemap {
+    /// A `<urlset>` of pages.
     Urls(Vec<SitemapUrl>),
+    /// A `<sitemapindex>` of child sitemaps.
     Index(Vec<SitemapRef>),
 }
 
+/// A page listed in a sitemap.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SitemapUrl {
+    /// The page URL.
     pub loc: String,
+    /// When the page last changed.
     pub lastmod: Option<Timestamp>,
+    /// The page title, if the sitemap has one.
     pub title: Option<String>,
 }
 
+/// A child sitemap listed in a sitemap index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SitemapRef {
+    /// The child sitemap URL.
     pub loc: String,
+    /// When the child sitemap last changed.
     pub lastmod: Option<Timestamp>,
 }
 

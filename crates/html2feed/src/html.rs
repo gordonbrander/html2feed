@@ -71,9 +71,7 @@ fn truncate(s: String) -> String {
     }
 }
 
-/// Items for every link on the page (inside `selector` matches, when given):
-/// canonical URL, deduped in document order, titled by the longest anchor text.
-/// Filtering is the caller's job.
+/// One item per unique link on the page, or inside `selector` matches. Not filtered.
 pub fn parse_listing(
     html: &str,
     page_url: &Url,

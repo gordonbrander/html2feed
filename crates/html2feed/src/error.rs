@@ -2,23 +2,56 @@
 /// (or selector) involved, so a caller can act on it.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The URL is not valid.
     #[error("invalid URL {0:?}")]
     InvalidUrl(String),
     #[error("fetching {url}: {source}")]
-    Http { url: String, source: reqwest::Error },
+    /// The request failed.
+    Http {
+        /// The URL that failed.
+        url: String,
+        /// The underlying error.
+        source: reqwest::Error,
+    },
+    /// The server returned a non-2xx status.
     #[error("fetching {url}: HTTP {status}")]
-    Status { url: String, status: u16 },
+    Status {
+        /// The URL that failed.
+        url: String,
+        /// The HTTP status code.
+        status: u16,
+    },
+    /// The body is over 20 MiB.
     #[error("fetching {url}: body over 20 MiB")]
-    TooLarge { url: String },
+    TooLarge {
+        /// The URL that failed.
+        url: String,
+    },
+    /// The body is not a valid feed.
     #[error("parsing feed {url}: {source}")]
     Feed {
+        /// The URL that failed.
         url: String,
+        /// The underlying error.
         source: feed_rs::parser::ParseFeedError,
     },
+    /// The body is not a valid sitemap.
     #[error("parsing sitemap {url}: {message}")]
-    Sitemap { url: String, message: String },
+    Sitemap {
+        /// The URL that failed.
+        url: String,
+        /// What went wrong.
+        message: String,
+    },
+    /// The CSS selector is not valid.
     #[error("invalid CSS selector {selector:?}: {message}")]
-    InvalidSelector { selector: String, message: String },
+    InvalidSelector {
+        /// The selector as given.
+        selector: String,
+        /// What went wrong.
+        message: String,
+    },
+    /// The CSS selector matched no elements.
     #[error("selector {0:?} matched nothing on the page; the site may have changed")]
     SelectorMatchedNothing(String),
 }
