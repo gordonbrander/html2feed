@@ -16,7 +16,7 @@ struct Args {
     /// Drop item URLs matching (Repeatable. Wins over include.)
     #[arg(short, long, value_name = "PATTERN")]
     exclude: Vec<String>,
-    /// Scrape only links inside these elements
+    /// Scrape only links matching, or inside, these elements
     #[arg(short, long, value_name = "CSS")]
     selector: Option<String>,
     /// Max items

@@ -17,7 +17,7 @@ html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
   -e, --exclude <PATTERN>   drop item URLs matching (Repeatable. Wins over include.)
-  -s, --selector <CSS>      scrape only links inside these elements
+  -s, --selector <CSS>      scrape only links matching, or inside, these elements
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
       --mark-seen           append the ids of the items output to the --seen file
@@ -29,7 +29,7 @@ html2feed [OPTIONS] <URL>
 
 JSON is pretty-printed in a terminal and compact (one line) when piped. If you want RSS, `--format rss` prints RSS 2.0 instead.
 
-### Get new items since last run
+## Get new items since last run
 
 To get only new items, you can pass `--seen` a file of the ids you've already seen, and `--mark-seen` will append ids to that file at the end of a run.
 
@@ -58,7 +58,7 @@ html2feed https://www.anthropic.com/research \
 
 A pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
 
-`--selector` lets you narrow the links that will be included as feed items to only those inside containers that match the given CSS selector.
+`--selector` lets you narrow the links that will be included as feed items to only those that match or are inside an element that matches.
 
 ## Library
 

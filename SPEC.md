@@ -216,7 +216,7 @@ No `feed_rs` type appears in our public API except inside `Error::Feed`.
 ### Listing scrape
 
 `parse_listing(html, page_url, selector)` — port of eto `apps/api/features/feeds/html.ts` `parseListing`:
-- Roots: elements matching `selector`, or the document. Selector given and zero matches → `SelectorMatchedNothing`.
+- Roots: elements matching `selector`, or the document. Selector given and zero matches → `SelectorMatchedNothing`. A root that is itself an `a[href]` counts as a link, along with the links inside it.
 - Every `a[href]` under the roots, in document order. `canonical_url(href, base)`; skip `None`, skip the page's own canonical URL.
 - Dedupe by canonical URL, keeping the first position. Title = the longest whitespace-normalized anchor text among an URL's anchors (a card's "Read more" loses to its headline), truncated to 200 chars on a char boundary with `…`; `None` if empty.
 - `id` = `url` = canonical URL. Filtering is applied by the caller, not here.
@@ -298,7 +298,7 @@ html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
   -e, --exclude <PATTERN>   drop item URLs matching (repeatable; wins over include)
-  -s, --selector <CSS>      scrape only links inside these elements
+  -s, --selector <CSS>      scrape only links matching, or inside, these elements
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
       --mark-seen           append the ids of the items output to the --seen file
