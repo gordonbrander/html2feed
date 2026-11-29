@@ -71,7 +71,7 @@ fn truncate(s: String) -> String {
     }
 }
 
-/// One item per unique link on the page, or inside `selector` matches. Not filtered.
+/// One item per unique link on the page, or per link matching or inside a `selector` match. Not filtered.
 pub fn parse_listing(
     html: &str,
     page_url: &Url,
@@ -95,7 +95,9 @@ pub fn parse_listing(
     let mut titles: Vec<String> = Vec::new();
     let mut index = std::collections::HashMap::new();
     for root in roots {
-        for el in root.select(&a) {
+        // `select` yields descendants only, so add the match itself if it is a link.
+        let own_link = a.matches(&root).then_some(root);
+        for el in own_link.into_iter().chain(root.select(&a)) {
             let Some(url) = canonical_url(el.value().attr("href").unwrap_or(""), &base) else {
                 continue;
             };
@@ -198,6 +200,10 @@ mod tests {
         let page = Url::parse("https://example.com/research").unwrap();
         let items = parse_listing(&fixture("listing.html"), &page, Some(".card")).unwrap();
         assert_eq!(items.len(), 3);
+        // A selector matching the links themselves gives the same items.
+        let links = parse_listing(&fixture("listing.html"), &page, Some(".card a")).unwrap();
+        assert_eq!(links, items);
+        assert_eq!(links[0].title.as_deref(), Some("Alpha: a study"));
         let err = parse_listing(&fixture("listing.html"), &page, Some(".nope")).unwrap_err();
         assert!(matches!(err, Error::SelectorMatchedNothing(_)));
         let err = parse_listing(&fixture("listing.html"), &page, Some("[[")).unwrap_err();

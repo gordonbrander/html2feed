@@ -43,7 +43,7 @@ pub struct Options {
     pub include: Vec<String>,
     /// Drop item URLs matching one of these globs. Wins over `include`.
     pub exclude: Vec<String>,
-    /// CSS selector: scrape only links inside matching elements.
+    /// CSS selector: scrape only links that match, or are inside an element that does.
     pub selector: Option<String>,
     /// Maximum items returned.
     pub limit: usize,
