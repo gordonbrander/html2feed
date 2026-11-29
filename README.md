@@ -89,7 +89,7 @@ Upgrading from 0.2: an `--item-selector` or `--link-selector` that matches nothi
 
 Upgrading from 0.1: `--selector X` is now `--item-selector X` when `X` wraps one item, or `--link-selector 'X a'` when `X` is a region holding many.
 
-## Get new items since last run
+## Getting new items since last run
 
 To get only new items, you can pass `--seen` a file of the ids you've already seen, and `--mark-seen` will append ids to that file at the end of a run.
 
