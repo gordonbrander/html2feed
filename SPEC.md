@@ -301,6 +301,7 @@ html2feed [OPTIONS] <URL>
   -s, --selector <CSS>      scrape only links inside these elements
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
+      --mark-seen           append the ids of the items output to the --seen file
       --force-scrape        ignore any real feed on an HTML page
 ```
 
@@ -308,11 +309,12 @@ html2feed [OPTIONS] <URL>
 - stderr: on error, `html2feed: <Error display>`; nothing on success.
 - Exit: 0 success (including empty feed), 1 runtime error, 2 usage error (clap default).
 - `--seen` file: lines trimmed; blank lines and lines starting with `#` ignored. Unreadable file → exit 1.
+- `--mark-seen`: CLI only; the library never writes. After the feed is printed, append the id of each output item to the `--seen` file, one per line. Append only, never a rewrite. Output items are never in the seen set, so no id already in the file is written again; repeats within the run are written once. If the file does not end in a newline, write one first. No items → file untouched. Write fails → `html2feed: writing --seen <file>: <err>`, exit 1 (the feed was already printed, so the items come again next run). Without `--seen`, or with `--seen -` → exit 2.
 - `#[tokio::main]`; `main` is ~40 lines: parse args, build `Options`, `feed_for(&client(), …)`, print.
 
 Agent loop this enables:
 ```sh
-html2feed --seen ids.txt "$URL" | tee out.json | jq -r '.items[].id' >> ids.txt
+html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
 ```
 
 ## Testing

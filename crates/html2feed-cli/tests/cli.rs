@@ -75,6 +75,60 @@ async fn seen_from_stdin() {
     assert_eq!(items[0]["id"], "https://a.com/1");
 }
 
+fn seen_file(name: &str, contents: &str) -> std::path::PathBuf {
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&file, contents).unwrap();
+    file
+}
+
+#[tokio::test]
+async fn mark_seen_appends_new_ids() {
+    let server = server().await;
+    let url = format!("{}/rss.xml", server.uri());
+    // No trailing newline: the appended id must not glue onto this line.
+    let file = seen_file("mark_seen_appends.txt", "https://a.com/2");
+    let args = ["--seen", file.to_str().unwrap(), "--mark-seen", &url];
+
+    let out = html2feed(&args, "");
+    assert_eq!(out.status.code(), Some(0));
+    let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(feed["items"].as_array().unwrap().len(), 1);
+    let marked = "https://a.com/2\nhttps://a.com/1\n";
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), marked);
+
+    let out = html2feed(&args, "");
+    assert_eq!(out.status.code(), Some(0));
+    let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(feed["items"].as_array().unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), marked);
+}
+
+#[tokio::test]
+async fn mark_seen_dedupes_batch() {
+    let server = server().await;
+    let dup = r#"<rss version="2.0"><channel><title>T</title><link>https://a.com/</link>
+<item><title>One</title><link>https://a.com/1</link><guid>dup</guid></item>
+<item><title>Again</title><link>https://a.com/1b</link><guid>dup</guid></item>
+</channel></rss>"#;
+    Mock::given(method("GET"))
+        .and(path("/dup.xml"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(dup, "application/rss+xml"))
+        .mount(&server)
+        .await;
+    let file = seen_file("mark_seen_dedupes.txt", "");
+    let out = html2feed(
+        &[
+            "--seen",
+            file.to_str().unwrap(),
+            "--mark-seen",
+            &format!("{}/dup.xml", server.uri()),
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "dup\n");
+}
+
 #[tokio::test]
 async fn runtime_error_exits_1() {
     let server = server().await;
@@ -92,6 +146,18 @@ async fn runtime_error_exits_1() {
 #[test]
 fn usage_error_exits_2() {
     assert_eq!(html2feed(&[], "").status.code(), Some(2));
+    assert_eq!(
+        html2feed(&["--mark-seen", "https://a.com/"], "")
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        html2feed(&["--seen", "-", "--mark-seen", "https://a.com/"], "")
+            .status
+            .code(),
+        Some(2)
+    );
     assert_eq!(
         html2feed(&["--limit", "x", "https://a.com/"], "")
             .status

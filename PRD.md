@@ -27,7 +27,7 @@ Developers, scripters and AI agents who want to follow a website today have to c
 
 ### Non-goals
 
-- Polling, scheduling, or storing state. html2feed never writes state; "new since last run" works by the caller passing seen ids in (see requirements).
+- Polling, scheduling, or storing state. html2feed keeps no state of its own; "new since last run" works by the caller passing seen ids in (see requirements). The only write is the CLI's opt-in `--mark-seen`, which appends to the caller's own seen file.
 - Fetching every item page to extract full content, authors or summaries (v1).
 - JavaScript rendering / headless browsers.
 - Hosting a feed server or proxy.
@@ -46,7 +46,7 @@ Developers, scripters and AI agents who want to follow a website today have to c
 8. **must** — Given a URL that is a sitemap or sitemap index, return its URLs as items (filtered), dated by `lastmod` / `news:publication_date`, titled by `news:title`. No fixed cap on documents: read child sitemaps newest `lastmod` first and stop once nothing unread can beat the current newest N items; read in full when the index has no dates. Sort newest first. *(no-feed, dates)*
 9. **must** — Return at most N items (default 100, `--limit`) on every path, after sorting. Sort order: dated items newest first, then undated items in document order. *(agent-ids, dates)*
 10. **must** — CLI: `html2feed <url> [--include …] [--exclude …] [--selector …] [--limit N]` prints JSON Feed to stdout, errors to stderr, non-zero exit on failure. An empty feed is success. *(shell, agent-errors)*
-11. **should** — Optional seen ids in (`--seen <file>`, one id per line, `-` for stdin; library: a set in `Options`): return only items whose id is not in the set. html2feed reads the set, never writes it. *(agent-ids)*
+11. **should** — Optional seen ids in (`--seen <file>`, one id per line, `-` for stdin; library: a set in `Options`): return only items whose id is not in the set. The library reads the set, never writes it. The CLI appends the ids of the items it output to the seen file only when asked (`--mark-seen`). *(agent-ids)*
 12. **should** — When scraping, enrich items with dates from the site's sitemap (`robots.txt` `Sitemap:` lines, else `/sitemap.xml`). *(dates)*
 13. **should** — `--force-scrape` to skip feed discovery, for sites whose advertised feed is stale or partial. *(narrow, agent-tune)*
 14. **should** — The library exposes the pure steps (classify, discover, parse listing, parse sitemap, filter) separately from fetching, so callers can bring their own HTTP client or cached HTML. *(dev)*
@@ -92,7 +92,7 @@ Defaults: return the 100 newest items; title max 200 chars (from eto); feed titl
 ## Rationale and alternatives
 
 - **Do nothing / use eto.** eto solves this inside a TypeScript service, entangled with polling state and triage. html2feed pulls out the stateless core: URL (+ optional seen ids) → feed. Taking seen ids as an input rather than keeping a state file keeps storage out of the tool: a cron job keeps a text file, an agent keeps ids in memory, a service keeps a DB column — all call the same function.
-- **Built-in state file (`--state ~/.html2feed/…`).** Easier for one-off use, but complects fetching with storage location, locking and eviction policy. Callers can do `html2feed --seen ids.txt URL | tee >(jq -r '.items[].id' >> ids.txt)`.
+- **Built-in state file (`--state ~/.html2feed/…`).** Easier for one-off use, but complects fetching with storage location, locking and eviction policy. Callers can do `html2feed https://example.com/blog --seen ids.txt --mark-seen`: the caller still owns the file and its location, and html2feed only appends to it.
 - **Existing tools (RSS-Bridge, RSSHub, politepol, feed43).** They work by per-site bridges or hosted services. Per-site code is exactly what we want to avoid; hosted services complect fetching with serving.
 - **Scrape always, ignore real feeds.** Simpler, but loses publisher-provided dates, summaries and content. Real feeds win.
 - **Merge a discovered feed with scraped links.** Rejected: a feed and a page disagree on titles, dates and ids, and merging braids two sources into one result nobody can predict. Feed wins; `--force-scrape` is the escape hatch.

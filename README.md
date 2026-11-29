@@ -2,9 +2,7 @@
 
 Turn any URL into an RSS or [JSON Feed](https://jsonfeed.org/version/1.1).
 
-If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get that feed. Otherwise you get a feed scraped and built from the page's links and sitemap.
-
-A Rust library (`html2feed`) and a CLI (`html2feed-cli`, binary `html2feed`).
+If the URL is a feed (RSS, Atom, JSON Feed), or an HTML page that links to one, you get the feed. Otherwise you get a feed scraped and built from the page's links and sitemap.
 
 ## Install
 
@@ -22,32 +20,45 @@ html2feed [OPTIONS] <URL>
   -s, --selector <CSS>      scrape only links inside these elements
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
+      --mark-seen           append the ids of the items output to the --seen file
       --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
 ```
 
-JSON is pretty-printed in a terminal and compact (one line) when piped.
+**Output**: Feed output goes to stdout. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). Empty feeds count as success.
+
+JSON is pretty-printed in a terminal and compact (one line) when piped. If you want RSS, `--format rss` prints RSS 2.0 instead.
+
+### Get new items since last run
+
+To get only new items, you can pass `--seen` a file of the ids you've already seen, and `--mark-seen` will append ids to that file at the end of a run.
+
+```sh
+html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
+```
+
+The ids file is just a text file containing one item id per line (canonical URLs or the source feed's item ids).
+
+## Extracting feeds from HTML
+
+html2feed offers a few flags for improving a feed scraped from HTML:
 
 ```sh
 html2feed https://www.anthropic.com/research \
-  -i 'https://www.anthropic.com/research/**' \
-  -e 'https://www.anthropic.com/research/team/**' | jq '.items[].title'
+  --include 'https://www.anthropic.com/research/**' \
+  --exclude 'https://www.anthropic.com/research/team/**' \
+  --selector '[data-component="Headline"]'
 ```
 
-Patterns are globs matched against origin + path (no query; a leading `www.` is ignored). `*` matches within one path segment, `**` matches across segments, and a pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
+`--include` and `--exclude` URL patterns are globs matched against origin + path
 
-Output: the JSON Feed goes to stdout. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). An empty feed counts as success. The `_html2feed` field says where the items came from: `feed`, `discovered`, `scrape` or `sitemap`. `--format rss` prints RSS 2.0 instead, without that field.
+- `*` matches one path segment
+- `**` matches across segments
+- Query string and leading `www.` are ignored during matching
 
-Item ids are canonical URLs (or the source feed's own ids), so they stay the same from one run to the next.
+A pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
 
-### New items since the last run
-
-html2feed keeps no state. Pass it the ids you've already seen:
-
-```sh
-touch ids.txt
-html2feed --seen ids.txt "$URL" | tee out.json | jq -r '.items[].id' >> ids.txt
-```
+`--selector` lets you narrow the links that will be included as feed items to only those inside containers that match the given CSS selector.
 
 ## Library
 
