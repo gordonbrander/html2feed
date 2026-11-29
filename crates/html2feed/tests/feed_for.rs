@@ -249,15 +249,76 @@ async fn scrape_include_exclude() {
 }
 
 #[tokio::test]
-async fn selector_matching_nothing_is_an_error() {
+async fn selector_matching_nothing_warns() {
     let server = MockServer::start().await;
     serve(&server, "/research", fixture("listing.html"), "text/html").await;
+    let selector_warning = r#"item selector ".nope" matched nothing on the page"#;
     let opts = Options {
         selectors: item_selector(".nope"),
         ..Options::default()
     };
+    let (feed, warnings) = run_warn(&server, "/research", &opts).await.unwrap();
+    assert!(feed.items.is_empty());
+    assert_eq!(warnings, [selector_warning, "feed has no items"]);
+
+    // With `fail_empty` the same run is an error, and still says why.
+    let opts = Options {
+        fail_empty: true,
+        ..opts
+    };
     let err = run(&server, "/research", &opts).await.unwrap_err();
-    assert!(matches!(err, Error::SelectorMatchedNothing(_)), "{err}");
+    assert!(
+        matches!(&err, Error::Empty(w) if w == &[selector_warning]),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn empty_is_judged_before_seen() {
+    let server = MockServer::start().await;
+    serve(
+        &server,
+        "/rss.xml",
+        fixture("rss2.xml"),
+        "application/rss+xml",
+    )
+    .await;
+    serve(
+        &server,
+        "/sitemap.xml",
+        fixture("sitemap.xml"),
+        "application/xml",
+    )
+    .await;
+    let opts = Options {
+        include: vec![
+            "https://example.com/**".into(),
+            "https://blog.example.com/**".into(),
+        ],
+        fail_empty: true,
+        ..Options::default()
+    };
+    // Everything already seen is not an empty source: no error, no warning.
+    for at in ["/rss.xml", "/sitemap.xml"] {
+        let all = run(&server, at, &opts).await.unwrap();
+        assert!(!all.items.is_empty(), "{at}");
+        let seen = Options {
+            seen: all.items.into_iter().map(|i| i.id).collect(),
+            ..opts.clone()
+        };
+        let (feed, warnings) = run_warn(&server, at, &seen).await.unwrap();
+        assert!(feed.items.is_empty(), "{at}");
+        assert!(warnings.is_empty(), "{at}: {warnings:?}");
+    }
+    // A filter that keeps nothing is.
+    let none = Options {
+        include: vec!["https://nope.example/**".into()],
+        ..opts
+    };
+    for at in ["/rss.xml", "/sitemap.xml"] {
+        let err = run(&server, at, &none).await.unwrap_err();
+        assert!(matches!(err, Error::Empty(_)), "{at}: {err:?}");
+    }
 }
 
 #[tokio::test]

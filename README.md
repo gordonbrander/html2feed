@@ -29,9 +29,12 @@ html2feed [OPTIONS] <URL>
       --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
   -o, --output <FILE>       write the feed to FILE instead of stdout, replacing it only on success
+      --fail-empty          exit 1 when the feed has no items (before --seen ids are dropped)
 ```
 
-**Output**: Feed output goes to stdout, or to a file with `--output`. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments). Empty feeds count as success.
+**Output**: Feed output goes to stdout, or to a file with `--output`. Errors go to stderr as `html2feed: …`, with exit code 1 (or 2 for bad arguments).
+
+An empty feed counts as success and prints `html2feed: warning: feed has no items` on stderr. Pass `--fail-empty` to make it an error instead: exit 1 and no output. A run where every item is already in `--seen` is not an empty feed, so it stays silent either way.
 
 JSON is pretty-printed in a terminal and compact (one line) when piped or written to a file. If you want RSS, `--format rss` prints RSS 2.0 instead.
 
@@ -40,10 +43,10 @@ JSON is pretty-printed in a terminal and compact (one line) when piped or writte
 To publish a feed, run html2feed on a schedule and write to a file your web server or feed reader can read. With cron:
 
 ```cron
-*/30 * * * * $HOME/.cargo/bin/html2feed https://example.com/blog --format rss -o /var/www/feeds/blog.xml
+*/30 * * * * $HOME/.cargo/bin/html2feed https://example.com/blog --format rss --fail-empty -o /var/www/feeds/blog.xml
 ```
 
-`--output` writes a temp file beside `FILE` and renames it into place, so readers never see a half-written feed and a failed run leaves the last good one alone. (A shell redirect, `> blog.xml`, empties the file before html2feed even starts.)
+`--output` writes a temp file beside `FILE` and renames it into place, so readers never see a half-written feed and a failed run leaves the last good one alone. With `--fail-empty`, that includes a run that finds no items, such as after a site redesign. (A shell redirect, `> blog.xml`, empties the file before html2feed even starts.)
 
 The rename replaces `FILE` rather than rewriting it: html2feed needs write access to the directory, a symlink at `FILE` is replaced by a regular file, and permissions come from your umask.
 
@@ -102,7 +105,9 @@ html2feed https://example.com/blog \
 
 Dates are read from the element's `datetime` attribute, else its text, and must be RFC 3339 timestamps or `YYYY-MM-DD`. `--title-selector`, `--date-selector` and `--summary-selector` need `--item-selector`.
 
-If `--item-selector` or `--link-selector` finds nothing, that is an error: there is no feed to build. Any other selector that has no effect prints a `html2feed: warning: …` line on stderr and the feed is still output.
+A selector that finds nothing or has no effect prints a `html2feed: warning: …` line on stderr and the feed is still output. If `--item-selector` or `--link-selector` finds nothing, that feed is empty: use `--fail-empty` to make it an error.
+
+Upgrading from 0.2: an `--item-selector` or `--link-selector` that matches nothing is now a warning, not an error. Add `--fail-empty` to get exit 1.
 
 Upgrading from 0.1: `--selector X` is now `--item-selector X` when `X` wraps one item, or `--link-selector 'X a'` when `X` is a region holding many.
 

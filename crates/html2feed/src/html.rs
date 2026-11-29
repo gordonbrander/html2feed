@@ -182,7 +182,7 @@ pub fn parse_listing(
         if found.is_empty()
             && let Some(s) = &selectors.link
         {
-            return Err(Error::SelectorMatchedNothing(s.clone()));
+            warnings.push(format!("link selector {s:?} matched no links on the page"));
         }
         let mut index = HashMap::new();
         for (url, text) in found {
@@ -208,8 +208,9 @@ pub fn parse_listing(
 
     let roots: Vec<ElementRef> = doc.select(item_sel).collect();
     if roots.is_empty() {
-        let s = selectors.item.clone().unwrap_or_default();
-        return Err(Error::SelectorMatchedNothing(s));
+        let s = selectors.item.as_deref().unwrap_or_default();
+        warnings.push(format!("item selector {s:?} matched nothing on the page"));
+        return Ok((items, warnings));
     }
     let total = roots.len();
     let mut linkless = 0;
@@ -263,17 +264,14 @@ pub fn parse_listing(
             ..Item::default()
         });
     }
-    if items.is_empty() {
-        return Err(Error::NoItemLinks {
-            item: selectors.item.clone().unwrap_or_default(),
-            link: selectors.link.clone().unwrap_or_else(|| "a[href]".into()),
-            count: total,
-        });
-    }
     if linkless > 0 {
         warnings.push(format!(
             "{linkless} of {total} item selector matches had no link and were skipped"
         ));
+    }
+    // No item was read, so the field selectors below were never tried.
+    if items.is_empty() {
+        return Ok((items, warnings));
     }
     for ((name, s), hit) in fields.into_iter().zip(matched) {
         if let Some(s) = s
@@ -382,8 +380,12 @@ mod tests {
         assert_eq!(items.len(), 3);
         assert_eq!(items[0].title.as_deref(), Some("Alpha: a study"));
         // Matches that are not links are ignored, so this finds nothing.
-        let err = parse_listing(&html, &page(), &sels(None, Some(".card"))).unwrap_err();
-        assert!(matches!(err, Error::SelectorMatchedNothing(s) if s == ".card"));
+        let (items, warnings) = parse_listing(&html, &page(), &sels(None, Some(".card"))).unwrap();
+        assert!(items.is_empty());
+        assert_eq!(
+            warnings,
+            [r#"link selector ".card" matched no links on the page"#]
+        );
         let err = parse_listing(&html, &page(), &sels(None, Some("[["))).unwrap_err();
         assert!(matches!(err, Error::InvalidSelector { .. }));
     }
@@ -410,16 +412,24 @@ mod tests {
         let (items, _) = parse_listing(&html, &page(), &sel).unwrap();
         assert_eq!(urls(&items), ["https://example.com/about"]);
 
-        let err = parse_listing(&html, &page(), &sels(Some(".nope"), None)).unwrap_err();
-        assert!(matches!(err, Error::SelectorMatchedNothing(s) if s == ".nope"));
-        let sel = sels(Some(".card"), Some(".nope"));
-        let err = parse_listing(&html, &page(), &sel).unwrap_err();
+        // Selectors that find no item give no items and say why.
+        let (items, warnings) = parse_listing(&html, &page(), &sels(Some(".nope"), None)).unwrap();
+        assert!(items.is_empty());
         assert_eq!(
-            err.to_string(),
-            r#"no link matching ".nope" inside any element matching item selector ".card" (3 matched)"#
+            warnings,
+            [r#"item selector ".nope" matched nothing on the page"#]
         );
-        let err = parse_listing("<p class=x>no links</p>", &page(), &sels(Some(".x"), None));
-        assert!(matches!(err, Err(Error::NoItemLinks { link, count: 1, .. }) if link == "a[href]"));
+        // No item was read, so the title selector gets no warning of its own.
+        let sel = Selectors {
+            title: Some("h2".into()),
+            ..sels(Some(".card"), Some(".nope"))
+        };
+        let (items, warnings) = parse_listing(&html, &page(), &sel).unwrap();
+        assert!(items.is_empty());
+        assert_eq!(
+            warnings,
+            ["3 of 3 item selector matches had no link and were skipped"]
+        );
     }
 
     #[test]
