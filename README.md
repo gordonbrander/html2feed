@@ -47,13 +47,13 @@ html2feed keeps no state of its own. Pass it a file of the ids you've already se
 
 ```sh
 touch ids.txt
-html2feed --seen ids.txt --mark-seen "$URL" > out.json
+html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
 ```
 
 The ids are marked as soon as the feed is printed. To mark them only after your own processing succeeds, leave `--mark-seen` off and append them yourself:
 
 ```sh
-html2feed --seen ids.txt "$URL" > out.json && process out.json && jq -r '.items[].id' out.json >> ids.txt
+html2feed https://example.com/blog --seen ids.txt > out.json && process out.json && jq -r '.items[].id' out.json >> ids.txt
 ```
 
 ## Library

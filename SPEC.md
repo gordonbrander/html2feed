@@ -314,7 +314,7 @@ html2feed [OPTIONS] <URL>
 
 Agent loop this enables:
 ```sh
-html2feed --seen ids.txt --mark-seen "$URL" > out.json
+html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
 ```
 
 ## Testing
