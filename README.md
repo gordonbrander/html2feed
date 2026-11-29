@@ -38,28 +38,6 @@ An empty feed counts as success and prints `html2feed: warning: feed has no item
 
 JSON is pretty-printed in a terminal and compact (one line) when piped or written to a file. If you want RSS, `--format rss` prints RSS 2.0 instead.
 
-## Keep a feed file fresh
-
-To publish a feed, run html2feed on a schedule and write to a file your web server or feed reader can read. With cron:
-
-```cron
-*/30 * * * * $HOME/.cargo/bin/html2feed https://example.com/blog --format rss --fail-empty -o /var/www/feeds/blog.xml
-```
-
-`--output` writes a temp file beside `FILE` and renames it into place, so readers never see a half-written feed and a failed run leaves the last good one alone. With `--fail-empty`, that includes a run that finds no items, such as after a site redesign. (A shell redirect, `> blog.xml`, empties the file before html2feed even starts.)
-
-The rename replaces `FILE` rather than rewriting it: html2feed needs write access to the directory, a symlink at `FILE` is replaced by a regular file, and permissions come from your umask.
-
-## Get new items since last run
-
-To get only new items, you can pass `--seen` a file of the ids you've already seen, and `--mark-seen` will append ids to that file at the end of a run.
-
-```sh
-html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
-```
-
-The ids file is just a text file containing one item id per line (canonical URLs or the source feed's item ids).
-
 ## Extracting feeds from HTML
 
 html2feed offers a few flags for improving a feed scraped from HTML:
@@ -110,6 +88,103 @@ A selector that finds nothing or has no effect prints a `html2feed: warning: …
 Upgrading from 0.2: an `--item-selector` or `--link-selector` that matches nothing is now a warning, not an error. Add `--fail-empty` to get exit 1.
 
 Upgrading from 0.1: `--selector X` is now `--item-selector X` when `X` wraps one item, or `--link-selector 'X a'` when `X` is a region holding many.
+
+## Get new items since last run
+
+To get only new items, you can pass `--seen` a file of the ids you've already seen, and `--mark-seen` will append ids to that file at the end of a run.
+
+```sh
+html2feed https://example.com/blog --seen ids.txt --mark-seen > out.json
+```
+
+The ids file is just a text file containing one item id per line (canonical URLs or the source feed's item ids).
+
+## Polling a feed
+
+To publish a feed, run html2feed on a schedule and write to a file your web server or feed reader can read:
+
+```sh
+html2feed https://example.com/blog --format rss --fail-empty -o /var/www/feeds/blog.xml
+```
+
+`--output` writes a temp file beside `FILE` and renames it into place, so readers never see a half-written feed and a failed run leaves the last good one alone. With `--fail-empty`, that includes a run that finds no items, such as after a site redesign. (A shell redirect, `> blog.xml`, empties the file before html2feed even starts.)
+
+The rename replaces `FILE` rather than rewriting it: html2feed needs write access to the directory, a symlink at `FILE` is replaced by a regular file, and permissions come from your umask.
+
+Leave out `--seen` and `--mark-seen` here: they output only new items, and feed readers already dedupe by item id.
+
+### cron
+
+```cron
+0 6 * * * $HOME/.cargo/bin/html2feed https://example.com/blog --format rss --fail-empty -o /var/www/feeds/blog.xml
+```
+
+This runs daily at 06:00. Cron's `PATH` doesn't include `~/.cargo/bin`, so give the full path to the binary. Warnings and errors go to stderr, which cron mails to you. A machine that is asleep or off at 06:00 skips that day.
+
+### systemd (Linux)
+
+`~/.config/systemd/user/blog-feed.service`:
+
+```ini
+[Unit]
+Description=Build RSS feed for example.com/blog
+
+[Service]
+Type=oneshot
+ExecStart=%h/.cargo/bin/html2feed https://example.com/blog --format rss --fail-empty -o /var/www/feeds/blog.xml
+```
+
+`~/.config/systemd/user/blog-feed.timer`:
+
+```ini
+[Unit]
+Description=Rebuild blog feed daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+systemctl --user enable --now blog-feed.timer
+loginctl enable-linger $USER   # keep it running while you're logged out
+```
+
+`Persistent=true` catches up on a run missed while the machine was off. A failed run shows in `systemctl --user --failed` and `journalctl --user -u blog-feed`.
+
+### launchd (macOS)
+
+`~/Library/LaunchAgents/com.example.blog-feed.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.blog-feed</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/.cargo/bin/html2feed</string>
+    <string>https://example.com/blog</string>
+    <string>--format</string><string>rss</string>
+    <string>--fail-empty</string>
+    <string>-o</string><string>/Users/you/Sites/feeds/blog.xml</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardErrorPath</key><string>/tmp/blog-feed.err</string>
+</dict>
+</plist>
+```
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.blog-feed.plist
+```
+
+launchd doesn't expand `~` or `$HOME`, so the paths must be absolute. A run missed while the Mac was asleep fires on wake.
 
 ## Library
 
