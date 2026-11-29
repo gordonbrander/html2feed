@@ -1,6 +1,6 @@
 [package]
 name = "html2feed-cli"
-version = "0.1.1"
+version = "0.2.0"
 description = "Turn any URL into an RSS feed"
 edition.workspace = true
 license.workspace = true
