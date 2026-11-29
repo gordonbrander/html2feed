@@ -1,5 +1,5 @@
 use clap::Parser;
-use html2feed::{Options, Selectors, client, feed_for, to_rss};
+use html2feed::{Error, Options, Selectors, client, feed_for, to_rss};
 use std::collections::HashSet;
 use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
 use std::process::ExitCode;
@@ -51,6 +51,9 @@ struct Args {
     /// Write the feed to FILE instead of stdout, replacing it only on success
     #[arg(short, long, value_name = "FILE")]
     output: Option<String>,
+    /// Exit 1 when the feed has no items (before --seen ids are dropped)
+    #[arg(long)]
+    fail_empty: bool,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -143,6 +146,7 @@ async fn main() -> ExitCode {
         limit: args.limit,
         seen,
         force_scrape: args.force_scrape,
+        fail_empty: args.fail_empty,
     };
     match feed_for(&client(), &args.url, &opts).await {
         Ok((feed, warnings)) => {
@@ -178,6 +182,11 @@ async fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
+            if let Error::Empty(warnings) = &e {
+                for w in warnings {
+                    eprintln!("html2feed: warning: {w}");
+                }
+            }
             eprintln!("html2feed: {e}");
             ExitCode::FAILURE
         }

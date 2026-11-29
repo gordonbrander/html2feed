@@ -51,19 +51,8 @@ pub enum Error {
         /// What went wrong.
         message: String,
     },
-    /// The CSS selector matched no elements.
-    #[error("selector {0:?} matched nothing on the page; the site may have changed")]
-    SelectorMatchedNothing(String),
-    /// The item selector matched elements, but none of them holds a link.
-    #[error(
-        "no link matching {link:?} inside any element matching item selector {item:?} ({count} matched)"
-    )]
-    NoItemLinks {
-        /// The item selector as given.
-        item: String,
-        /// The link selector searched for: the one given, or `a[href]`.
-        link: String,
-        /// How many elements the item selector matched.
-        count: usize,
-    },
+    /// The source had no items and `Options::fail_empty` was set. Holds the
+    /// warnings gathered on the way, which usually say why.
+    #[error("feed has no items")]
+    Empty(Vec<String>),
 }

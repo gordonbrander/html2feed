@@ -68,10 +68,24 @@ async fn selector_matching_nothing_warns_or_fails() {
     );
     let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(feed["items"][0]["title"], "A");
-    // An item selector that matches nothing: no feed.
+    // An item selector that matches nothing: an empty feed, and two warnings.
     let out = html2feed(&["--item-selector", ".nope", &url], "");
+    assert_eq!(out.status.code(), Some(0));
+    let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(feed["items"].as_array().unwrap().is_empty());
+    let nope = "html2feed: warning: item selector \".nope\" matched nothing on the page\n";
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("{nope}html2feed: warning: feed has no items\n")
+    );
+    // With --fail-empty: no feed, and the selector warning still says why.
+    let out = html2feed(&["--item-selector", ".nope", "--fail-empty", &url], "");
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("{nope}html2feed: feed has no items\n")
+    );
     // Field selectors need an item to search inside.
     let out = html2feed(&["--date-selector", "time", &url], "");
     assert_eq!(out.status.code(), Some(2));
@@ -220,6 +234,49 @@ async fn output_failure_keeps_old_feed() {
         "{stderr}"
     );
     assert_eq!(std::fs::read_to_string(&seen).unwrap(), "");
+}
+
+#[tokio::test]
+async fn fail_empty() {
+    let server = server().await;
+    let url = format!("{}/rss.xml", server.uri());
+    // An empty source: the old feed stays and nothing is marked seen.
+    let file = seen_file("fail_empty.json", "old");
+    let seen = seen_file("fail_empty_seen.txt", "");
+    let out = html2feed(
+        &[
+            "--fail-empty",
+            "--include",
+            "https://nope.example/**",
+            "-o",
+            file.to_str().unwrap(),
+            "--seen",
+            seen.to_str().unwrap(),
+            "--mark-seen",
+            &url,
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "html2feed: feed has no items\n"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+    assert_eq!(std::fs::read_to_string(&seen).unwrap(), "");
+    // Nothing new is not an empty source: silent success.
+    let seen = seen_file(
+        "fail_empty_all_seen.txt",
+        "https://a.com/1\nhttps://a.com/2\n",
+    );
+    let out = html2feed(
+        &["--fail-empty", "--seen", seen.to_str().unwrap(), &url],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(feed["items"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]

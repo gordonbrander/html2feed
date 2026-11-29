@@ -76,6 +76,7 @@ pub struct Options {
     pub limit: usize,                // default 100
     pub seen: HashSet<String>,       // item ids to drop
     pub force_scrape: bool,          // skip feed discovery on HTML pages
+    pub fail_empty: bool,            // a source with no items is Error::Empty
 }
 impl Default for Options { /* limit: 100, rest empty */ }
 
@@ -148,12 +149,11 @@ pub enum Error {
     #[error("parsing feed {url}: {source}")]              Feed { url: String, source: feed_rs::parser::ParseFeedError },
     #[error("parsing sitemap {url}: {message}")]          Sitemap { url: String, message: String },
     #[error("invalid CSS selector {selector:?}: {message}")] InvalidSelector { selector: String, message: String },
-    #[error("selector {0:?} matched nothing on the page; the site may have changed")] SelectorMatchedNothing(String),
-    #[error("no link matching {link:?} inside any element matching item selector {item:?} ({count} matched)")] NoItemLinks { item: String, link: String, count: usize },
+    #[error("feed has no items")]                         Empty(Vec<String>), // only with fail_empty; holds the warnings so far
 }
 ```
 
-An empty `items` is success. Every message names the URL involved, so an agent can act on it.
+An empty `items` is success unless `fail_empty` is set. Every other message names the URL involved, so an agent can act on it.
 
 ## Algorithm
 
@@ -169,7 +169,8 @@ An empty `items` is success. Every message names the URL involved, so an agent c
 5. **Feed.** `parse_feed(bytes, feed_url)`. If `include` or `exclude` is non-empty, apply them to items by `url` (no same-host default; an item with no `url` is dropped when `include` is non-empty, kept otherwise).
 6. **Sitemap.** Read the tree, stopping early when `limit` allows (see Sitemaps) → items → filter (with same-host default). Title = host, `home_page_url` = origin.
 7. **Enrich** (scrape only, never fatal): find sitemaps (robots.txt `Sitemap:` lines on the origin, else `{origin}/sitemap.xml`), read them breadth-first, and for each scraped item with no date, set `date_published` from the matching sitemap entry (by `join_key`), and `title` from `news:title` if the item has none. Stop fetching as soon as every item is dated. Any error in this step is ignored.
-8. **Finish**, the same on every path, in this order: sort → drop `seen` ids → truncate to `limit`.
+8. **Empty check**, the same on every path, after filtering and before `seen` ids are dropped: if the source has no items, return `Error::Empty(warnings)` when `fail_empty` is set, else add the warning `feed has no items`. A sitemap drops seen ids as it crawls, so it counts as empty only if no URL passed the filter, seen or not. All items seen is not empty.
+9. **Finish**, the same on every path, in this order: sort → drop `seen` ids → truncate to `limit`.
    - Sort: stable sort by key `(date.is_none(), Reverse(date))` — dated items newest first, then undated in document/feed order.
    - Seen before limit, so the caller gets up to N *new* items.
 
@@ -222,20 +223,21 @@ No `feed_rs` type appears in our public API except inside `Error::Feed`.
 Without `selectors.item` (link mode, a port of eto `apps/api/features/feeds/html.ts` `parseListing`):
 - Every link on the page, in document order, deduped by canonical URL, keeping the first position.
 - Title = the longest whitespace-normalized anchor text among an URL's anchors (a card's "Read more" loses to its headline), truncated to 200 chars on a char boundary with `…`; `None` if empty.
-- `selectors.link` given and no link found → `SelectorMatchedNothing`.
+- `selectors.link` given and no link found → no items, and a warning naming the selector.
 
 With `selectors.item` (item mode): each matching element is one item.
-- Zero matches → `SelectorMatchedNothing`.
-- URL = the first link at or under the element (the element itself counts if it is a link). No link → the element is skipped. No element has a link → `NoItemLinks` (naming the item selector, the match count, and `selectors.link` or `a[href]`).
+- Zero matches → no items, and a warning naming the selector.
+- URL = the first link at or under the element (the element itself counts if it is a link). No link → the element is skipped. No element has a link → no items, and only the skipped-elements warning below.
 - Title = text of the first `selectors.title` match in the element, else the longest text among the element's links to the item URL; truncated as above.
 - Date = first `selectors.date` match: its `datetime` attribute, else its text, through `parse_lastmod`; unparseable → `None`.
 - Summary = text of the first `selectors.summary` match; no cap.
 - Two elements with the same URL: the first wins.
 
 Warnings (plain strings; the feed is still good):
+- an item or link selector that matched nothing.
 - item mode: N of M elements skipped for having no link; a title / date / summary selector that matched in no element; a date selector that matched but never parsed (quotes the first value).
 - link mode: a title / date / summary selector was given (it needs `selectors.item`).
-- `feed_for` adds one when any selector is set but the items came from a feed or sitemap.
+- `feed_for` adds one when any selector is set but the items came from a feed or sitemap, and one when the source has no items (see Algorithm step 8).
 
 Any selector that fails to parse → `InvalidSelector` (also checked up front in `feed_for`).
 
@@ -387,12 +389,14 @@ html2feed [OPTIONS] <URL>
       --mark-seen           append the ids of the items output to the --seen file
       --force-scrape        ignore any real feed on an HTML page
   -o, --output <FILE>       write the feed to FILE instead of stdout, replacing it only on success
+      --fail-empty          exit 1 when the feed has no items (before --seen ids are dropped)
 ```
 
 - stdout: one JSON Feed document, pretty when stdout is a terminal, else compact (one line), trailing newline.
 - `--output <FILE>`: CLI only. Write what a piped stdout would get (compact, trailing newline) to `<FILE>.<pid>.tmp`, then rename it over `FILE`; nothing goes to stdout. `-` means stdout. A fetch error never touches `FILE`. Write or rename fails → remove the temp file, `html2feed: writing --output <file>: <err>`, exit 1, and `--mark-seen` does not run. No fsync: a feed lost to a power cut is rebuilt next run.
-- stderr: on error, `html2feed: <Error display>`; nothing on success.
-- Exit: 0 success (including empty feed), 1 runtime error, 2 usage error (clap default).
+- stderr: each warning as `html2feed: warning: <text>`; on error, `html2feed: <Error display>`. Nothing when there is neither.
+- Exit: 0 success (including an empty feed without `--fail-empty`), 1 runtime error, 2 usage error (clap default).
+- `--fail-empty`: sets `Options::fail_empty`. On `Error::Empty`, print the warnings it holds, then `html2feed: feed has no items`, exit 1. Nothing goes to stdout or `--output`, and `--mark-seen` does not run.
 - `--seen` file: lines trimmed; blank lines and lines starting with `#` ignored. Unreadable file → exit 1.
 - `--mark-seen`: CLI only; the library never writes. After the feed is printed or written to `--output`, append the id of each output item to the `--seen` file, one per line. Append only, never a rewrite. Output items are never in the seen set, so no id already in the file is written again; repeats within the run are written once. If the file does not end in a newline, write one first. No items → file untouched. Write fails → `html2feed: writing --seen <file>: <err>`, exit 1 (the feed was already delivered, so the items come again next run). Without `--seen`, or with `--seen -` → exit 2.
 - `#[tokio::main]`; `main` is ~40 lines: parse args, build `Options`, `feed_for(&client(), …)`, print.

@@ -52,6 +52,9 @@ pub struct Options {
     pub seen: HashSet<String>,
     /// Skip feed discovery on HTML pages.
     pub force_scrape: bool,
+    /// Return [`Error::Empty`] when the source has no items, before seen ids
+    /// are dropped.
+    pub fail_empty: bool,
 }
 
 impl Default for Options {
@@ -63,6 +66,7 @@ impl Default for Options {
             limit: 100,
             seen: HashSet::new(),
             force_scrape: false,
+            fail_empty: false,
         }
     }
 }
@@ -75,8 +79,9 @@ pub(crate) fn normalize_ws(s: &str) -> String {
 /// advertises, its scraped links, or its sitemap's URLs.
 ///
 /// The strings beside the feed are warnings: selectors that matched nothing
-/// or were ignored. The feed is still good; print them for whoever chose the
-/// selectors.
+/// or were ignored, or a source with no items. The feed is still good; print
+/// them for whoever chose the selectors. With `fail_empty`, a source with no
+/// items is [`Error::Empty`] instead.
 pub async fn feed_for(
     client: &reqwest::Client,
     url: &str,
@@ -88,10 +93,17 @@ pub async fn feed_for(
         .ok_or_else(|| Error::InvalidUrl(url.to_string()))?;
     opts.selectors.compile()?;
     let mut warnings = Vec::new();
+    // A sitemap drops seen ids as it crawls, so it reports whether it found
+    // any item itself. The other paths keep seen items until `finish`.
+    let mut sitemap_found = false;
     let (final_url, content_type, body) = get(client, &url).await?;
     let mut feed = match classify(content_type.as_deref(), &body) {
         Kind::Feed => from_feed(&body, &final_url, opts, SourceKind::Feed)?,
-        Kind::Sitemap => from_sitemap(client, &body, &final_url, opts).await?,
+        Kind::Sitemap => {
+            let (feed, found) = from_sitemap(client, &body, &final_url, opts).await?;
+            sitemap_found = found;
+            feed
+        }
         Kind::Html => {
             let html = decode_html(content_type.as_deref(), &body);
             let links = match opts.force_scrape {
@@ -123,6 +135,12 @@ pub async fn feed_for(
                 warnings.push("selectors ignored: the URL is a feed or sitemap, not HTML".into())
             }
         }
+    }
+    if feed.items.is_empty() && !sitemap_found {
+        if opts.fail_empty {
+            return Err(Error::Empty(warnings));
+        }
+        warnings.push("feed has no items".into());
     }
     finish(&mut feed.items, opts);
     Ok((feed, warnings))
@@ -174,13 +192,15 @@ async fn from_sitemap(
     body: &[u8],
     url: &Url,
     opts: &Options,
-) -> Result<Feed, Error> {
+) -> Result<(Feed, bool), Error> {
     let filter = same_host_filter(url, opts);
     // The root is already fetched. Mark it visited to end cycles back to it.
     let mut queue = Queue::default();
     queue.mark_visited(url);
     let mut items: Vec<Item> = Vec::new();
     let mut ids = HashSet::new();
+    // True once any URL passes the filter, seen or not.
+    let mut found = false;
     let mut handle =
         |queue: &mut Queue, items: &mut Vec<Item>, doc_url: &Url, doc: Sitemap| match doc {
             Sitemap::Index(refs) => queue.push_index(doc_url, refs),
@@ -189,7 +209,11 @@ async fn from_sitemap(
                     let Some(id) = canonical_url(&u.loc, doc_url) else {
                         continue;
                     };
-                    if ids.insert(id.clone()) && filter.keep_str(&id) && !opts.seen.contains(&id) {
+                    if !ids.insert(id.clone()) || !filter.keep_str(&id) {
+                        continue;
+                    }
+                    found = true;
+                    if !opts.seen.contains(&id) {
                         items.push(Item {
                             url: Some(id.clone()),
                             id,
@@ -212,7 +236,7 @@ async fn from_sitemap(
             handle(&mut queue, &mut items, &doc_url, doc?);
         }
     }
-    Ok(Feed {
+    let feed = Feed {
         version: JSON_FEED_VERSION,
         title: url.host_str().unwrap_or("").to_string(),
         home_page_url: Some(url.origin().ascii_serialization()),
@@ -222,7 +246,8 @@ async fn from_sitemap(
             source: SourceKind::Sitemap,
             source_url: url.to_string(),
         },
-    })
+    };
+    Ok((feed, found))
 }
 
 /// True when no unread child sitemap can have an item newer than the `limit`-th newest so far.
