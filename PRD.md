@@ -27,7 +27,7 @@ Developers, scripters and AI agents who want to follow a website today have to c
 
 ### Non-goals
 
-- Polling, scheduling, or storing state. html2feed keeps no state of its own; "new since last run" works by the caller passing seen ids in (see requirements). The only write is the CLI's opt-in `--mark-seen`, which appends to the caller's own seen file.
+- Polling, scheduling, or storing state. html2feed keeps no state of its own; "new since last run" works by the caller passing seen ids in (see requirements). The only writes are opt-in and to files the caller names: `--mark-seen` appends to the seen file, and `--output` replaces the feed file. Scheduling is left to cron or systemd.
 - Fetching every item page to extract full content, authors or summaries (v1).
 - JavaScript rendering / headless browsers.
 - Hosting a feed server or proxy.

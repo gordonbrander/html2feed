@@ -48,6 +48,9 @@ struct Args {
     /// pretty in a terminal, one line when piped.
     #[arg(long, value_enum, default_value_t = Format::Json)]
     format: Format,
+    /// Write the feed to FILE instead of stdout, replacing it only on success
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<String>,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -98,6 +101,18 @@ fn append_seen<'a>(file: &str, ids: impl Iterator<Item = &'a str>) -> std::io::R
     f.write_all(text.as_bytes())
 }
 
+/// Write `text` to a temp file beside `file`, then rename it over `file`:
+/// a reader never sees a partial feed, and a failed run leaves the old one.
+fn write_atomic(file: &str, text: &str) -> std::io::Result<()> {
+    // The pid keeps overlapping runs for one target out of each other's temp file.
+    let tmp = format!("{file}.{}.tmp", std::process::id());
+    std::fs::write(&tmp, text)
+        .and_then(|()| std::fs::rename(&tmp, file))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
@@ -134,16 +149,25 @@ async fn main() -> ExitCode {
             for w in warnings {
                 eprintln!("html2feed: warning: {w}");
             }
+            let output = args.output.as_deref().filter(|f| *f != "-");
             let out = match args.format {
                 Format::Rss => to_rss(&feed),
-                Format::Json if std::io::stdout().is_terminal() => {
+                Format::Json if output.is_none() && std::io::stdout().is_terminal() => {
                     serde_json::to_string_pretty(&feed).expect("serializes")
                 }
                 Format::Json => serde_json::to_string(&feed).expect("serializes"),
             };
-            println!("{out}");
-            // After printing: a failed write means items come again next run,
-            // never that they are marked seen without being delivered.
+            match output {
+                None => println!("{out}"),
+                Some(file) => {
+                    if let Err(e) = write_atomic(file, &format!("{out}\n")) {
+                        eprintln!("html2feed: writing --output {file}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            // After the feed is delivered: a failed write means items come again
+            // next run, never that they are marked seen without being delivered.
             if args.mark_seen {
                 let file = args.seen.as_deref().unwrap_or_default();
                 if let Err(e) = append_seen(file, feed.items.iter().map(|i| i.id.as_str())) {

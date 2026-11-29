@@ -159,6 +159,70 @@ async fn mark_seen_dedupes_batch() {
 }
 
 #[tokio::test]
+async fn output_writes_file() {
+    let server = server().await;
+    let file = seen_file("output_writes.json", "old");
+    let out = html2feed(
+        &[
+            "-o",
+            file.to_str().unwrap(),
+            &format!("{}/rss.xml", server.uri()),
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.ends_with("}\n"));
+    let feed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(feed["items"][0]["id"], "https://a.com/2");
+    // The temp file was renamed away, not left beside the feed.
+    let strays = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("output_writes.json.") && n.ends_with(".tmp"))
+        .count();
+    assert_eq!(strays, 0);
+}
+
+#[tokio::test]
+async fn output_failure_keeps_old_feed() {
+    let server = server().await;
+    // The fetch fails: the old feed stays.
+    let file = seen_file("output_failure.json", "old");
+    let out = html2feed(
+        &[
+            "-o",
+            file.to_str().unwrap(),
+            &format!("{}/missing", server.uri()),
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+    // The write fails: nothing is marked seen, since nothing was delivered.
+    let seen = seen_file("output_failure_seen.txt", "");
+    let out = html2feed(
+        &[
+            "-o",
+            "/no/such/dir/feed.json",
+            "--seen",
+            seen.to_str().unwrap(),
+            "--mark-seen",
+            &format!("{}/rss.xml", server.uri()),
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("html2feed: writing --output /no/such/dir/feed.json: "),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&seen).unwrap(), "");
+}
+
+#[tokio::test]
 async fn runtime_error_exits_1() {
     let server = server().await;
     let out = html2feed(&[&format!("{}/missing", server.uri())], "");

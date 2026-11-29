@@ -386,13 +386,15 @@ html2feed [OPTIONS] <URL>
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
       --mark-seen           append the ids of the items output to the --seen file
       --force-scrape        ignore any real feed on an HTML page
+  -o, --output <FILE>       write the feed to FILE instead of stdout, replacing it only on success
 ```
 
 - stdout: one JSON Feed document, pretty when stdout is a terminal, else compact (one line), trailing newline.
+- `--output <FILE>`: CLI only. Write what a piped stdout would get (compact, trailing newline) to `<FILE>.<pid>.tmp`, then rename it over `FILE`; nothing goes to stdout. `-` means stdout. A fetch error never touches `FILE`. Write or rename fails → remove the temp file, `html2feed: writing --output <file>: <err>`, exit 1, and `--mark-seen` does not run. No fsync: a feed lost to a power cut is rebuilt next run.
 - stderr: on error, `html2feed: <Error display>`; nothing on success.
 - Exit: 0 success (including empty feed), 1 runtime error, 2 usage error (clap default).
 - `--seen` file: lines trimmed; blank lines and lines starting with `#` ignored. Unreadable file → exit 1.
-- `--mark-seen`: CLI only; the library never writes. After the feed is printed, append the id of each output item to the `--seen` file, one per line. Append only, never a rewrite. Output items are never in the seen set, so no id already in the file is written again; repeats within the run are written once. If the file does not end in a newline, write one first. No items → file untouched. Write fails → `html2feed: writing --seen <file>: <err>`, exit 1 (the feed was already printed, so the items come again next run). Without `--seen`, or with `--seen -` → exit 2.
+- `--mark-seen`: CLI only; the library never writes. After the feed is printed or written to `--output`, append the id of each output item to the `--seen` file, one per line. Append only, never a rewrite. Output items are never in the seen set, so no id already in the file is written again; repeats within the run are written once. If the file does not end in a newline, write one first. No items → file untouched. Write fails → `html2feed: writing --seen <file>: <err>`, exit 1 (the feed was already delivered, so the items come again next run). Without `--seen`, or with `--seen -` → exit 2.
 - `#[tokio::main]`; `main` is ~40 lines: parse args, build `Options`, `feed_for(&client(), …)`, print.
 
 Agent loop this enables:
