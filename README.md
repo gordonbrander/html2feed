@@ -17,7 +17,12 @@ html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
   -e, --exclude <PATTERN>   drop item URLs matching (Repeatable. Wins over include.)
-  -s, --selector <CSS>      scrape only links matching, or inside, these elements
+  -s, --item-selector <CSS>     each match is one item; the selectors below search inside it
+      --link-selector <CSS>     item links: first match in each item, or every match on the
+                                page without --item-selector [default: a[href]]
+      --title-selector <CSS>    item title: text of the first match in the item
+      --date-selector <CSS>     item date: `datetime` attribute or text of the first match
+      --summary-selector <CSS>  item summary: text of the first match in the item
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
       --mark-seen           append the ids of the items output to the --seen file
@@ -47,7 +52,7 @@ html2feed offers a few flags for improving a feed scraped from HTML:
 html2feed https://www.anthropic.com/research \
   --include 'https://www.anthropic.com/research/**' \
   --exclude 'https://www.anthropic.com/research/team/**' \
-  --selector '[data-component="Headline"]'
+  --link-selector '[data-component="Headline"] a'
 ```
 
 `--include` and `--exclude` URL patterns are globs matched against origin + path
@@ -58,14 +63,42 @@ html2feed https://www.anthropic.com/research \
 
 A pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
 
-`--selector` lets you narrow the links that will be included as feed items to only those that match or are inside an element that matches.
+### Selectors
+
+By default every link on the page is an item. Selectors say which links, and where the rest of each item is.
+
+`--link-selector` picks the item links by CSS instead of taking every link. In the example above, it keeps only the links inside headlines.
+
+`--item-selector` matches the element that wraps one item, such as a card or an `<article>`. Each match becomes one item, and the other selectors search inside it:
+
+```sh
+html2feed https://example.com/blog \
+  --item-selector 'article' \
+  --link-selector 'h2 a' \
+  --title-selector 'h2' \
+  --date-selector 'time' \
+  --summary-selector 'p.excerpt'
+```
+
+| Field | Comes from |
+|---|---|
+| URL | the first `--link-selector` match in the item, or its first link |
+| Title | `--title-selector`, else the link text, else the sitemap |
+| Date | `--date-selector`, else the sitemap |
+| Summary | `--summary-selector` |
+
+Dates are read from the element's `datetime` attribute, else its text, and must be RFC 3339 timestamps or `YYYY-MM-DD`. `--title-selector`, `--date-selector` and `--summary-selector` need `--item-selector`.
+
+If `--item-selector` or `--link-selector` finds nothing, that is an error: there is no feed to build. Any other selector that has no effect prints a `html2feed: warning: …` line on stderr and the feed is still output.
+
+Upgrading from 0.1: `--selector X` is now `--item-selector X` when `X` wraps one item, or `--link-selector 'X a'` when `X` is a region holding many.
 
 ## Library
 
 the `html2feed` crate offers a library you can use in your own projects:
 
 ```rust
-let feed = html2feed::feed_for(&html2feed::client(), "https://example.com/blog", &html2feed::Options {
+let (feed, warnings) = html2feed::feed_for(&html2feed::client(), "https://example.com/blog", &html2feed::Options {
     include: vec!["https://example.com/blog/*".into()],
     ..Default::default()
 }).await?;

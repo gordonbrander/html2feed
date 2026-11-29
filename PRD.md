@@ -22,7 +22,7 @@ Developers, scripters and AI agents who want to follow a website today have to c
 
 - Any public URL a person would call "a site with updates" yields a usable feed, with no per-site code.
 - A real feed, when one exists, is always preferred over a scraped one.
-- The scraping fallback is tunable from configuration alone (patterns + one selector), never code.
+- The scraping fallback is tunable from configuration alone (patterns + CSS selectors), never code.
 - The library is the product; the CLI adds nothing the library can't do.
 
 ### Non-goals
@@ -40,12 +40,12 @@ Developers, scripters and AI agents who want to follow a website today have to c
 2. **must** — Given an HTML page with `<link rel="alternate">` of type `application/rss+xml`, `application/atom+xml` or `application/feed+json`, fetch the first such feed and return it. A real feed always wins; it is never merged with scraped links. *(discover)*
 3. **must** — Given an HTML page with no such link, return a feed whose items are the page's same-site links: URL without fragment, deduped, document order, title = longest anchor text. *(no-feed, agent-updates)*
 4. **must** — Support `include_urls` and `exclude_urls` as globs with wildcards anywhere: `*` matches within one path segment (no `/`), `**` matches any run of characters including `/` — e.g. `https://example.com/*/research/**`. A pattern with no wildcard is exact. Matched on origin + path, leading `www.` ignored, exclude wins over include, no include ⇒ same host only. *(narrow, agent-tune)*
-5. **must** — Support `filter_css_selector`: only links that match, or are inside a matching element, are items. A selector that matches nothing is an error, not an empty feed. *(narrow, agent-tune, agent-errors)*
+5. **must** — Support CSS selectors for scraping: a link selector (which links are items) and an item selector (each match is one item, with its link, title, date and summary selected inside it). An item or link selector that matches nothing is an error, not an empty feed. A title, date or summary selector that has no effect is a warning on stderr; the feed is still returned. *(narrow, agent-tune, agent-errors)*
 6. **must** — Send browser-like request headers (User-Agent, Accept, Accept-Language). *(blocked)*
 7. **must** — Item `id` is the canonical item URL (fragment dropped, query kept), or the source feed's own id, so it stays stable across runs. *(agent-ids)*
 8. **must** — Given a URL that is a sitemap or sitemap index, return its URLs as items (filtered), dated by `lastmod` / `news:publication_date`, titled by `news:title`. No fixed cap on documents: read child sitemaps newest `lastmod` first and stop once nothing unread can beat the current newest N items; read in full when the index has no dates. Sort newest first. *(no-feed, dates)*
 9. **must** — Return at most N items (default 100, `--limit`) on every path, after sorting. Sort order: dated items newest first, then undated items in document order. *(agent-ids, dates)*
-10. **must** — CLI: `html2feed <url> [--include …] [--exclude …] [--selector …] [--limit N]` prints JSON Feed to stdout, errors to stderr, non-zero exit on failure. An empty feed is success. *(shell, agent-errors)*
+10. **must** — CLI: `html2feed <url> [--include …] [--exclude …] [--item-selector …] [--link-selector …] [--limit N]` prints JSON Feed to stdout, errors and warnings to stderr, non-zero exit on failure. An empty feed is success. *(shell, agent-errors)*
 11. **should** — Optional seen ids in (`--seen <file>`, one id per line, `-` for stdin; library: a set in `Options`): return only items whose id is not in the set. The library reads the set, never writes it. The CLI appends the ids of the items it output to the seen file only when asked (`--mark-seen`). *(agent-ids)*
 12. **should** — When scraping, enrich items with dates from the site's sitemap (`robots.txt` `Sitemap:` lines, else `/sitemap.xml`). *(dates)*
 13. **should** — `--force-scrape` to skip feed discovery, for sites whose advertised feed is stale or partial. *(narrow, agent-tune)*
@@ -66,7 +66,7 @@ Core flow, one function `feed_for(url, &Options) -> Result<Feed>`:
 1. **Fetch** with browser headers (`reqwest`, rustls).
 2. **Classify**: `text/html` (or a body starting with `<!doctype html` / `<html`) is HTML; a `<urlset>` / `<sitemapindex>` root is a sitemap; anything else goes to `feed-rs`, which detects RSS, Atom or JSON Feed itself. If `feed-rs` rejects it, that is the error.
 3. **Feed** → parse with `feed-rs` (see below) → map to our `Feed` type.
-4. **HTML** → look for `<link rel="alternate">` feed types; if found (and not forced to scrape), fetch it and go to 3. Otherwise **scrape**: `scraper` selects roots by `filter_css_selector`, collects `a[href]`, resolves, filters (`include`/`exclude`/same-host), dedupes. Then **enrich** from the sitemap if found: join on URL to add `date_published`; sort: dated items first, newest first, then undated items in document order (a stable sort).
+4. **HTML** → look for `<link rel="alternate">` feed types; if found (and not forced to scrape), fetch it and go to 3. Otherwise **scrape**: `scraper` selects items and their links by the given selectors (default: every `a[href]`), resolves, filters (`include`/`exclude`/same-host), dedupes. Then **enrich** from the sitemap if found: join on URL to add `date_published`; sort: dated items first, newest first, then undated items in document order (a stable sort).
 5. **Sitemap** → `roxmltree`; follow every child of an index breadth-first (bounded concurrency); filter all URLs; sort newest first; take the N latest.
 6. **Seen** → if `Options.seen` is given, drop items whose id is in it. Last step, applies to every path the same way.
 
@@ -96,7 +96,7 @@ Defaults: return the 100 newest items; title max 200 chars (from eto); feed titl
 - **Existing tools (RSS-Bridge, RSSHub, politepol, feed43).** They work by per-site bridges or hosted services. Per-site code is exactly what we want to avoid; hosted services complect fetching with serving.
 - **Scrape always, ignore real feeds.** Simpler, but loses publisher-provided dates, summaries and content. Real feeds win.
 - **Merge a discovered feed with scraped links.** Rejected: a feed and a page disagree on titles, dates and ids, and merging braids two sources into one result nobody can predict. Feed wins; `--force-scrape` is the escape hatch.
-- **Heuristic article detection (readability-style, link density).** Less config, but unpredictable and hard to debug. Explicit patterns + one selector are boring and transparent; eto's packs show they cover real sites.
+- **Heuristic article detection (readability-style, link density).** Less config, but unpredictable and hard to debug. Explicit patterns + selectors are boring and transparent; eto's packs show they cover real sites.
 - **Fetch each item page for metadata.** Better titles/dates but N requests per run and fragile. Sitemap enrichment gets dates for one or two requests; item fetching is a *could*.
 - **Pure core vs. fetch-everywhere.** Splitting parse from fetch keeps HTTP policy (headers, retries, caching) out of parsing, so callers with their own client or cached pages reuse the parsers, and tests need no network.
 - **Pattern grammar: regex vs glob.** Regex is more powerful but noisy to write in YAML/shell (escaping `.` and `?`). A `*` / `**` glob is a small recursive matcher (literal pieces matched in order, anchored at both ends; `*` may not consume `/`, `**` may), needs no dependency, and covers middle wildcards like `/*/research/**`. `*` = one segment keeps `/blog/*` from swallowing `/blog/tag/x/page/2`; `**` is the explicit opt-in to depth.
@@ -117,4 +117,4 @@ None open. Resolved in `SPEC.md`:
 - Several `rel="alternate"` feeds: take the first whose title doesn't contain "comment", else the first.
 - Strategy used: reported in the output as a JSON Feed extension, `_html2feed: { source, source_url }`.
 - Timeouts and retries: 30s timeout, no retries; callers who want more pass their own `reqwest::Client`.
-- include/exclude also filter a real feed's items when given; the same-host default and `--selector` apply only to scraping and sitemaps.
+- include/exclude also filter a real feed's items when given; the same-host default and the selectors apply only to scraping and sitemaps.

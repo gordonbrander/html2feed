@@ -1,4 +1,4 @@
-use html2feed::{Error, Feed, Options, SourceKind, client, feed_for};
+use html2feed::{Error, Feed, Options, Selectors, SourceKind, client, feed_for};
 use std::io::Write;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -43,7 +43,22 @@ async fn serve_once(server: &MockServer, at: &str, body: Vec<u8>, times: u64) {
 }
 
 async fn run(server: &MockServer, at: &str, opts: &Options) -> Result<Feed, Error> {
+    run_warn(server, at, opts).await.map(|(feed, _)| feed)
+}
+
+async fn run_warn(
+    server: &MockServer,
+    at: &str,
+    opts: &Options,
+) -> Result<(Feed, Vec<String>), Error> {
     feed_for(&client(), &format!("{}{at}", server.uri()), opts).await
+}
+
+fn item_selector(css: &str) -> Selectors {
+    Selectors {
+        item: Some(css.into()),
+        ..Selectors::default()
+    }
 }
 
 fn ids(feed: &Feed) -> Vec<String> {
@@ -106,6 +121,31 @@ async fn html_with_alternate_is_discovered() {
 }
 
 #[tokio::test]
+async fn selectors_ignored_by_a_real_feed_warn() {
+    let server = MockServer::start().await;
+    serve(&server, "/blog", fixture("alternate.html"), "text/html").await;
+    serve(
+        &server,
+        "/rss.xml",
+        fixture("rss2.xml"),
+        "application/rss+xml",
+    )
+    .await;
+    let opts = Options {
+        selectors: item_selector(".nope"),
+        ..Options::default()
+    };
+    let (feed, warnings) = run_warn(&server, "/blog", &opts).await.unwrap();
+    assert_eq!(feed.items.len(), 3);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].starts_with("selectors ignored"), "{warnings:?}");
+    let (_, warnings) = run_warn(&server, "/blog", &Options::default())
+        .await
+        .unwrap();
+    assert!(warnings.is_empty());
+}
+
+#[tokio::test]
 async fn broken_discovered_feed_is_an_error() {
     let server = MockServer::start().await;
     serve(&server, "/blog", fixture("alternate.html"), "text/html").await;
@@ -147,7 +187,7 @@ async fn scrape_with_selector_dated_from_robots_sitemap() {
     let gz = gzip(&local("sitemap.xml", &server));
     serve(&server, "/sitemap.xml.gz", gz, "application/gzip").await;
     let opts = Options {
-        selector: Some(".card".into()),
+        selectors: item_selector(".card"),
         ..Options::default()
     };
     let feed = run(&server, "/research", &opts).await.unwrap();
@@ -213,7 +253,7 @@ async fn selector_matching_nothing_is_an_error() {
     let server = MockServer::start().await;
     serve(&server, "/research", fixture("listing.html"), "text/html").await;
     let opts = Options {
-        selector: Some(".nope".into()),
+        selectors: item_selector(".nope"),
         ..Options::default()
     };
     let err = run(&server, "/research", &opts).await.unwrap_err();
@@ -335,7 +375,7 @@ async fn not_found_is_status_error() {
 #[tokio::test]
 async fn bad_input_fails_before_fetching() {
     let opts = Options {
-        selector: Some("[[".into()),
+        selectors: item_selector("[["),
         ..Options::default()
     };
     let err = feed_for(&client(), "https://example.invalid/", &opts)
@@ -357,7 +397,7 @@ async fn live_anthropic_research() {
         exclude: vec!["https://www.anthropic.com/research/team/**".into()],
         ..Options::default()
     };
-    let feed = feed_for(&client(), "https://www.anthropic.com/research", &opts)
+    let (feed, _) = feed_for(&client(), "https://www.anthropic.com/research", &opts)
         .await
         .unwrap();
     assert!(feed.items.len() >= 5, "{feed:#?}");
@@ -366,7 +406,7 @@ async fn live_anthropic_research() {
 #[tokio::test]
 #[ignore]
 async fn live_rss_blog() {
-    let feed = feed_for(
+    let (feed, _) = feed_for(
         &client(),
         "https://blog.rust-lang.org/feed.xml",
         &Options::default(),

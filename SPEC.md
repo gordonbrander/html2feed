@@ -72,7 +72,7 @@ dev: `wiremock` 0.6, `tokio` (`macros`, `rt-multi-thread`).
 pub struct Options {
     pub include: Vec<String>,        // glob patterns, see Filtering
     pub exclude: Vec<String>,
-    pub selector: Option<String>,    // CSS; scrape only
+    pub selectors: Selectors,        // CSS; scrape only
     pub limit: usize,                // default 100
     pub seen: HashSet<String>,       // item ids to drop
     pub force_scrape: bool,          // skip feed discovery on HTML pages
@@ -83,13 +83,14 @@ impl Default for Options { /* limit: 100, rest empty */ }
 pub fn client() -> reqwest::Client;
 
 /// The one I/O entry point.
-pub async fn feed_for(client: &reqwest::Client, url: &str, opts: &Options) -> Result<Feed, Error>;
+pub async fn feed_for(client: &reqwest::Client, url: &str, opts: &Options) -> Result<(Feed, Vec<String>), Error>; // feed + warnings
 
 // Pure, re-exported so callers with their own HTTP or cached bytes can use them:
 pub fn classify(content_type: Option<&str>, body: &[u8]) -> Kind;
 pub fn parse_feed(body: &[u8], url: &Url) -> Result<Feed, Error>;
 pub fn discover_feed_links(html: &str, page_url: &Url) -> Vec<Url>;
-pub fn parse_listing(html: &str, page_url: &Url, selector: Option<&str>) -> Result<Vec<Item>, Error>;
+pub struct Selectors { pub item: Option<String>, pub link: Option<String>, pub title: Option<String>, pub date: Option<String>, pub summary: Option<String> }
+pub fn parse_listing(html: &str, page_url: &Url, selectors: &Selectors) -> Result<(Vec<Item>, Vec<String>), Error>; // items + warnings
 pub fn parse_sitemap(xml: &str) -> Result<Sitemap, Error>;
 pub fn glob_match(pattern: &str, text: &str) -> bool;
 ```
@@ -157,13 +158,87 @@ An empty `items` is success. Every message names the URL involved, so an agent c
 
 `feed_for(client, url, opts)`:
 
-1. Parse `url` (`Url::parse`; only `http`/`https`, else `InvalidUrl`). Validate `opts.selector` up front with `scraper::Selector::parse` (`InvalidSelector`), so a bad selector fails even if a feed is found.
+1. Parse `url` (`Url::parse`; only `http`/`https`, else `InvalidUrl`). Validate every selector in `opts.selectors` up front with `scraper::Selector::parse` (`InvalidSelector`), so a bad selector fails even if a feed is found.
 2. `get(url)` → `(final_url, content_type, bytes)`. `final_url` (after redirects) is the base for everything that follows.
 3. `classify(content_type, bytes)`:
    - `Html` → step 4. `Sitemap` → step 6. `Feed` → step 5 with `SourceKind::Feed`.
 4. **HTML.** Decode (see Fetching).
    - Unless `force_scrape`: `discover_feed_links`. If non-empty, `get` the chosen link and go to step 5 with `SourceKind::Discovered`. If fetching or parsing that feed fails, return the error (do not silently fall back to scraping — feed wins; `--force-scrape` is the escape hatch).
-   - Else **scrape**: `parse_listing(html, final_url, selector)` → filter (with same-host default) → enrich from sitemap (step 7) → `SourceKind::Scrape`. Title = `page_title(html)` or the host.
+   - Else **scrape**: `parse_listing(html, final_url, selectors)` → filter (with same-host default) → enrich from sitemap (step 7) → `SourceKind::Scrape`. Title = `page_title(html)` or the host.
+5. **Feed.** `parse_feed(bytes, feed_url)`. If `include` or `exclude` is non-empty, apply them to items by `url` (no same-host default; an item with no `url` is dropped when `include` is non-empty, kept otherwise).
+6. **Sitemap.** Read the tree, stopping early when `limit` allows (see Sitemaps) → items → filter (with same-host default). Title = host, `home_page_url` = origin.
+7. **Enrich** (scrape only, never fatal): find sitemaps (robots.txt `Sitemap:` lines on the origin, else `{origin}/sitemap.xml`), read them breadth-first, and for each scraped item with no date, set `date_published` from the matching sitemap entry (by `join_key`), and `title` from `news:title` if the item has none. Stop fetching as soon as every item is dated. Any error in this step is ignored.
+8. **Finish**, the same on every path, in this order: sort → drop `seen` ids → truncate to `limit`.
+   - Sort: stable sort by key `(date.is_none(), Reverse(date))` — dated items newest first, then undated in document/feed order.
+   - Seen before limit, so the caller gets up to N *new* items.
+
+### Classification
+
+`classify(content_type, body)`, first match wins:
+1. Content-Type mime is `text/html` or `application/xhtml+xml` → `Html`.
+2. (gzip is already undone by `get`.) Skip a UTF-8 BOM and leading whitespace. Look at the first 4 KiB, lowercased:
+   - contains `<urlset` or `<sitemapindex` → `Sitemap`
+   - starts with `<!doctype html` or contains `<html` before any `<rss`/`<feed`/`<rdf` → `Html`
+3. Else `Feed` (feed-rs decides; if it rejects, that's `Error::Feed`).
+
+### Feed parsing (feed-rs)
+
+```rust
+let parser = feed_rs::parser::Builder::new()
+    .base_uri(Some(url.as_str()))
+    .id_generator(|links, title, uri| match links.first() {
+        Some(l) => canonical_url(&l.href, uri).unwrap_or_else(|| l.href.clone()),
+        None => feed_rs::parser::generate_id(links, title, uri),
+    })
+    .build();
+let f = parser.parse(body)?;     // bytes, not text: feed-rs honors the XML prolog encoding
+```
+
+`from_feed_rs` mapping:
+- `title` ← `f.title.content` trimmed, else host of `url`.
+- `home_page_url` ← first link with `rel` `None` or `"alternate"`, else first link.
+- `feed_url` ← `url` (the fetched feed URL).
+- each entry → `Item`:
+  - `id` ← `entry.id`
+  - `url` ← first link with `rel` `None`/`"alternate"`, else first link
+  - `title` ← `entry.title.content`, whitespace-normalized; `None` if empty
+  - `date_published` ← `entry.published.or(entry.updated)` → `Timestamp`
+  - `summary` ← `entry.summary.content` trimmed; `content_html` ← `entry.content.body`
+
+No `feed_rs` type appears in our public API except inside `Error::Feed`.
+
+### Discovery
+
+`discover_feed_links(html, page_url)`:
+- Base = `<base href>` resolved against `page_url` if present, else `page_url`.
+- Collect `link[href]` whose `rel` attribute, split on whitespace, contains `alternate` (case-insensitive), and whose `type` (lowercased, params stripped) is `application/rss+xml`, `application/atom+xml` or `application/feed+json`. Resolve `href`; drop failures. Document order.
+- Choice: the first whose `title` does not contain `comment` (case-insensitive); else the first.
+
+### Listing scrape
+
+`parse_listing(html, page_url, selectors)` returns the items and a list of warnings. A link is an `a[href]` matching `selectors.link` (default: any `a[href]`) whose `canonical_url(href, base)` is `Some` and is not the page's own canonical URL. `id` = `url` = canonical URL. Filtering is applied by the caller, not here.
+
+Without `selectors.item` (link mode, a port of eto `apps/api/features/feeds/html.ts` `parseListing`):
+- Every link on the page, in document order, deduped by canonical URL, keeping the first position.
+- Title = the longest whitespace-normalized anchor text among an URL's anchors (a card's "Read more" loses to its headline), truncated to 200 chars on a char boundary with `…`; `None` if empty.
+- `selectors.link` given and no link found → `SelectorMatchedNothing`.
+
+With `selectors.item` (item mode): each matching element is one item.
+- Zero matches → `SelectorMatchedNothing`.
+- URL = the first link at or under the element (the element itself counts if it is a link). No link → the element is skipped. No element has a link → `SelectorMatchedNothing` (naming `selectors.link`, or `a[href]`).
+- Title = text of the first `selectors.title` match in the element, else the longest text among the element's links to the item URL; truncated as above.
+- Date = first `selectors.date` match: its `datetime` attribute, else its text, through `parse_lastmod`; unparseable → `None`.
+- Summary = text of the first `selectors.summary` match; no cap.
+- Two elements with the same URL: the first wins.
+
+Warnings (plain strings; the feed is still good):
+- item mode: N of M elements skipped for having no link; a title / date / summary selector that matched in no element; a date selector that matched but never parsed (quotes the first value).
+- link mode: a title / date / summary selector was given (it needs `selectors.item`).
+- `feed_for` adds one when any selector is set but the items came from a feed or sitemap.
+
+Any selector that fails to parse → `InvalidSelector` (also checked up front in `feed_for`).
+
+`page_title(html)` or the host.
 5. **Feed.** `parse_feed(bytes, feed_url)`. If `include` or `exclude` is non-empty, apply them to items by `url` (no same-host default; an item with no `url` is dropped when `include` is non-empty, kept otherwise).
 6. **Sitemap.** Read the tree, stopping early when `limit` allows (see Sitemaps) → items → filter (with same-host default). Title = host, `home_page_url` = origin.
 7. **Enrich** (scrape only, never fatal): find sitemaps (robots.txt `Sitemap:` lines on the origin, else `{origin}/sitemap.xml`), read them breadth-first, and for each scraped item with no date, set `date_published` from the matching sitemap entry (by `join_key`), and `title` from `news:title` if the item has none. Stop fetching as soon as every item is dated. Any error in this step is ignored.
@@ -220,6 +295,8 @@ No `feed_rs` type appears in our public API except inside `Error::Feed`.
 - Every `a[href]` under the roots, in document order. `canonical_url(href, base)`; skip `None`, skip the page's own canonical URL.
 - Dedupe by canonical URL, keeping the first position. Title = the longest whitespace-normalized anchor text among an URL's anchors (a card's "Read more" loses to its headline), truncated to 200 chars on a char boundary with `…`; `None` if empty.
 - `id` = `url` = canonical URL. Filtering is applied by the caller, not here.
+
+`parse_listing_with(…, fields)` is the same, plus item fields. Each root is a scope: the first element under it matching `fields.title` / `date` / `summary` fills that field for every link in the root. Title and summary are whitespace-normalized text; the title wins over anchor text. Date is the `datetime` attribute, else the text, through `parse_lastmod`; unparseable → `None`. No match in a root leaves the field alone. A link in several roots keeps the first value. Invalid field selector → `InvalidSelector` (also checked up front in `feed_for`).
 
 `page_title(html)`: `<title>` text, whitespace-normalized; `None` if empty.
 
@@ -298,7 +375,12 @@ html2feed [OPTIONS] <URL>
 
   -i, --include <PATTERN>   keep only item URLs matching (repeatable)
   -e, --exclude <PATTERN>   drop item URLs matching (repeatable; wins over include)
-  -s, --selector <CSS>      scrape only links matching, or inside, these elements
+  -s, --item-selector <CSS>     each match is one item; the selectors below search inside it
+      --link-selector <CSS>     item links: first match in each item, or every match on the
+                                page without --item-selector [default: a[href]]
+      --title-selector <CSS>    item title: text of the first match in the item
+      --date-selector <CSS>     item date: `datetime` attribute or text of the first match
+      --summary-selector <CSS>  item summary: text of the first match in the item
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file of item ids to drop, one per line; `-` = stdin
       --mark-seen           append the ids of the items output to the --seen file
@@ -329,12 +411,12 @@ Unit tests (in-module `#[cfg(test)]`), one block per pure function:
 - `classify`: each fixture → right `Kind`; HTML served as `text/plain` → `Html`; a sitemap served as `text/xml` → `Sitemap`; RSS served as `application/octet-stream` → `Feed`. (A `text/html` header always means `Html`.)
 - `parse_feed`: RSS, Atom, JSON Feed fixtures → expected titles, urls, dates; Atom entry without id gets its canonical link as id; relative links resolved.
 - `discover_feed_links` + choice: skips comments feed.
-- `parse_listing`: dedupe, longest title, self-link skipped, selector scoping, zero-match error.
+- `parse_listing`: dedupe, longest title, self-link skipped, link selector, item mode (link choice, fields, same-URL merge), zero-match errors, warnings.
 - `parse_sitemap`, `parse_lastmod`, `sitemap_urls_from_robots`.
 - sort: dated desc then undated in original order; seen before limit.
 
 Integration `tests/feed_for.rs`, wiremock serving fixtures, one test per path:
-feed URL → `source: feed`; HTML with alternate → `discovered`; HTML without, `--selector` → `scrape` with dates from wiremock's `/robots.txt` → sitemap; `--force-scrape` on the alternate page → `scrape`; sitemap index with cycle → `sitemap`, terminates; dated index with `--limit 2` → the older child is never requested (wiremock `expect(0)`); index with an undated child → every child requested; 404 → `Error::Status`; include/exclude applied to a real feed.
+feed URL → `source: feed`; HTML with alternate → `discovered`; HTML without, `--item-selector` → `scrape` with dates from wiremock's `/robots.txt` → sitemap; `--force-scrape` on the alternate page → `scrape`; sitemap index with cycle → `sitemap`, terminates; dated index with `--limit 2` → the older child is never requested (wiremock `expect(0)`); index with an undated child → every child requested; 404 → `Error::Status`; include/exclude applied to a real feed; selectors on a discovered feed → a warning.
 
 Live smoke, `#[ignore]`, run by hand (`cargo test -- --ignored`): `https://www.anthropic.com/research` with eto's patterns (`https://www.anthropic.com/research/**`, exclude `https://www.anthropic.com/research/team/**`) returns ≥ 5 items; a known RSS blog returns `source: feed`.
 
