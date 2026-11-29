@@ -162,10 +162,6 @@ pub fn parse_listing(
             })
             .collect()
     };
-    let no_links = || {
-        let s = selectors.link.clone();
-        Error::SelectorMatchedNothing(s.unwrap_or_else(|| "a[href]".into()))
-    };
     let fields = [
         ("title", &selectors.title),
         ("date", &selectors.date),
@@ -183,8 +179,10 @@ pub fn parse_listing(
             }
         }
         let found = links(doc.root_element());
-        if found.is_empty() && selectors.link.is_some() {
-            return Err(no_links());
+        if found.is_empty()
+            && let Some(s) = &selectors.link
+        {
+            return Err(Error::SelectorMatchedNothing(s.clone()));
         }
         let mut index = HashMap::new();
         for (url, text) in found {
@@ -266,7 +264,11 @@ pub fn parse_listing(
         });
     }
     if items.is_empty() {
-        return Err(no_links());
+        return Err(Error::NoItemLinks {
+            item: selectors.item.clone().unwrap_or_default(),
+            link: selectors.link.clone().unwrap_or_else(|| "a[href]".into()),
+            count: total,
+        });
     }
     if linkless > 0 {
         warnings.push(format!(
@@ -412,9 +414,12 @@ mod tests {
         assert!(matches!(err, Error::SelectorMatchedNothing(s) if s == ".nope"));
         let sel = sels(Some(".card"), Some(".nope"));
         let err = parse_listing(&html, &page(), &sel).unwrap_err();
-        assert!(matches!(err, Error::SelectorMatchedNothing(s) if s == ".nope"));
+        assert_eq!(
+            err.to_string(),
+            r#"no link matching ".nope" inside any element matching item selector ".card" (3 matched)"#
+        );
         let err = parse_listing("<p class=x>no links</p>", &page(), &sels(Some(".x"), None));
-        assert!(matches!(err, Err(Error::SelectorMatchedNothing(s)) if s == "a[href]"));
+        assert!(matches!(err, Err(Error::NoItemLinks { link, count: 1, .. }) if link == "a[href]"));
     }
 
     #[test]

@@ -149,6 +149,7 @@ pub enum Error {
     #[error("parsing sitemap {url}: {message}")]          Sitemap { url: String, message: String },
     #[error("invalid CSS selector {selector:?}: {message}")] InvalidSelector { selector: String, message: String },
     #[error("selector {0:?} matched nothing on the page; the site may have changed")] SelectorMatchedNothing(String),
+    #[error("no link matching {link:?} inside any element matching item selector {item:?} ({count} matched)")] NoItemLinks { item: String, link: String, count: usize },
 }
 ```
 
@@ -225,7 +226,7 @@ Without `selectors.item` (link mode, a port of eto `apps/api/features/feeds/html
 
 With `selectors.item` (item mode): each matching element is one item.
 - Zero matches → `SelectorMatchedNothing`.
-- URL = the first link at or under the element (the element itself counts if it is a link). No link → the element is skipped. No element has a link → `SelectorMatchedNothing` (naming `selectors.link`, or `a[href]`).
+- URL = the first link at or under the element (the element itself counts if it is a link). No link → the element is skipped. No element has a link → `NoItemLinks` (naming the item selector, the match count, and `selectors.link` or `a[href]`).
 - Title = text of the first `selectors.title` match in the element, else the longest text among the element's links to the item URL; truncated as above.
 - Date = first `selectors.date` match: its `datetime` attribute, else its text, through `parse_lastmod`; unparseable → `None`.
 - Summary = text of the first `selectors.summary` match; no cap.
