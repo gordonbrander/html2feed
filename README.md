@@ -46,7 +46,7 @@ html2feed offers a few flags for improving a feed scraped from HTML:
 ```sh
 html2feed https://www.anthropic.com/research \
   --include 'https://www.anthropic.com/research/**' \
-  --exclude 'https://www.anthropic.com/research/team/**'
+  --exclude 'https://www.anthropic.com/research/team/**' \
   --selector '[data-component="Headline"]'
 ```
 
@@ -58,7 +58,7 @@ html2feed https://www.anthropic.com/research \
 
 A pattern with no wildcard must match exactly. With no `--include`, scraped and sitemap items are limited to the page's own host.
 
-`--selector` lets you narrow the links that will be included as feed items to only those links which match the given CSS selector.
+`--selector` lets you narrow the links that will be included as feed items to only those inside containers that match the given CSS selector.
 
 ## Library
 
