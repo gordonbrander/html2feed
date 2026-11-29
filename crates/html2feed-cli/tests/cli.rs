@@ -49,6 +49,35 @@ async fn success_prints_feed() {
 }
 
 #[tokio::test]
+async fn selector_matching_nothing_warns_or_fails() {
+    let server = MockServer::start().await;
+    let html = r#"<article><a href="/a">A</a></article>"#;
+    Mock::given(method("GET"))
+        .and(path("/blog"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(html, "text/html"))
+        .mount(&server)
+        .await;
+    let url = format!("{}/blog", server.uri());
+    // A field selector that matches nothing: the feed still comes out.
+    let out = html2feed(&["-s", "article", "--date-selector", "time", &url], "");
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        stderr,
+        "html2feed: warning: date selector \"time\" matched nothing inside any item\n"
+    );
+    let feed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(feed["items"][0]["title"], "A");
+    // An item selector that matches nothing: no feed.
+    let out = html2feed(&["--item-selector", ".nope", &url], "");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    // Field selectors need an item to search inside.
+    let out = html2feed(&["--date-selector", "time", &url], "");
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[tokio::test]
 async fn rss_format() {
     let server = server().await;
     let out = html2feed(

@@ -1,5 +1,5 @@
 use clap::Parser;
-use html2feed::{Options, client, feed_for, to_rss};
+use html2feed::{Options, Selectors, client, feed_for, to_rss};
 use std::collections::HashSet;
 use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
 use std::process::ExitCode;
@@ -16,9 +16,22 @@ struct Args {
     /// Drop item URLs matching (Repeatable. Wins over include.)
     #[arg(short, long, value_name = "PATTERN")]
     exclude: Vec<String>,
-    /// Scrape only links matching, or inside, these elements
-    #[arg(short, long, value_name = "CSS")]
-    selector: Option<String>,
+    /// Each match is one item; the selectors below search inside it
+    #[arg(short = 's', long, value_name = "CSS")]
+    item_selector: Option<String>,
+    /// Item links: first match in each item, or every match on the page
+    /// without --item-selector [default: a[href]]
+    #[arg(long, value_name = "CSS")]
+    link_selector: Option<String>,
+    /// Item title: text of the first match in the item
+    #[arg(long, value_name = "CSS", requires = "item_selector")]
+    title_selector: Option<String>,
+    /// Item date: `datetime` attribute or text of the first match in the item
+    #[arg(long, value_name = "CSS", requires = "item_selector")]
+    date_selector: Option<String>,
+    /// Item summary: text of the first match in the item
+    #[arg(long, value_name = "CSS", requires = "item_selector")]
+    summary_selector: Option<String>,
     /// Max items
     #[arg(short = 'n', long, value_name = "N", default_value_t = 100)]
     limit: usize,
@@ -105,13 +118,22 @@ async fn main() -> ExitCode {
     let opts = Options {
         include: args.include,
         exclude: args.exclude,
-        selector: args.selector,
+        selectors: Selectors {
+            item: args.item_selector,
+            link: args.link_selector,
+            title: args.title_selector,
+            date: args.date_selector,
+            summary: args.summary_selector,
+        },
         limit: args.limit,
         seen,
         force_scrape: args.force_scrape,
     };
     match feed_for(&client(), &args.url, &opts).await {
-        Ok(feed) => {
+        Ok((feed, warnings)) => {
+            for w in warnings {
+                eprintln!("html2feed: warning: {w}");
+            }
             let out = match args.format {
                 Format::Rss => to_rss(&feed),
                 Format::Json if std::io::stdout().is_terminal() => {

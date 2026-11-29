@@ -24,7 +24,7 @@ pub use error::Error;
 pub use feed::{from_feed_rs, parse_feed};
 pub use fetch::{client, decode_html, get};
 pub use filter::{Filter, canonical_url, glob_match, match_key};
-pub use html::{discover_feed_links, page_title, parse_listing};
+pub use html::{Selectors, discover_feed_links, page_title, parse_listing};
 pub use model::{Feed, Item, JSON_FEED_VERSION, Source, SourceKind};
 pub use sitemap::{
     Sitemap, SitemapRef, SitemapUrl, join_key, parse_lastmod, parse_sitemap,
@@ -43,8 +43,9 @@ pub struct Options {
     pub include: Vec<String>,
     /// Drop item URLs matching one of these globs. Wins over `include`.
     pub exclude: Vec<String>,
-    /// CSS selector: scrape only links that match, or are inside an element that does.
-    pub selector: Option<String>,
+    /// CSS selectors for scraping an HTML page: which elements are items,
+    /// and where their link, title, date and summary are.
+    pub selectors: Selectors,
     /// Maximum items returned.
     pub limit: usize,
     /// Item ids to drop (already seen by the caller).
@@ -58,7 +59,7 @@ impl Default for Options {
         Options {
             include: Vec::new(),
             exclude: Vec::new(),
-            selector: None,
+            selectors: Selectors::default(),
             limit: 100,
             seen: HashSet::new(),
             force_scrape: false,
@@ -72,14 +73,21 @@ pub(crate) fn normalize_ws(s: &str) -> String {
 
 /// Fetch `url` and return it as a JSON Feed: the feed itself, the feed it
 /// advertises, its scraped links, or its sitemap's URLs.
-pub async fn feed_for(client: &reqwest::Client, url: &str, opts: &Options) -> Result<Feed, Error> {
+///
+/// The strings beside the feed are warnings: selectors that matched nothing
+/// or were ignored. The feed is still good; print them for whoever chose the
+/// selectors.
+pub async fn feed_for(
+    client: &reqwest::Client,
+    url: &str,
+    opts: &Options,
+) -> Result<(Feed, Vec<String>), Error> {
     let url = Url::parse(url)
         .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https"))
         .ok_or_else(|| Error::InvalidUrl(url.to_string()))?;
-    if let Some(s) = &opts.selector {
-        html::parse_selector(s)?;
-    }
+    opts.selectors.compile()?;
+    let mut warnings = Vec::new();
     let (final_url, content_type, body) = get(client, &url).await?;
     let mut feed = match classify(content_type.as_deref(), &body) {
         Kind::Feed => from_feed(&body, &final_url, opts, SourceKind::Feed)?,
@@ -96,12 +104,28 @@ pub async fn feed_for(client: &reqwest::Client, url: &str, opts: &Options) -> Re
                     let (feed_url, _, body) = get(client, link).await?;
                     from_feed(&body, &feed_url, opts, SourceKind::Discovered)?
                 }
-                None => from_scrape(client, &html, &final_url, opts).await?,
+                None => {
+                    let (feed, found) = from_scrape(client, &html, &final_url, opts).await?;
+                    warnings = found;
+                    feed
+                }
             }
         }
     };
+    if !opts.selectors.is_empty() {
+        match feed.source.source {
+            SourceKind::Scrape => {}
+            SourceKind::Discovered => warnings.push(
+                "selectors ignored: the page links to a feed (force_scrape scrapes the page instead)"
+                    .into(),
+            ),
+            SourceKind::Feed | SourceKind::Sitemap => {
+                warnings.push("selectors ignored: the URL is a feed or sitemap, not HTML".into())
+            }
+        }
+    }
     finish(&mut feed.items, opts);
-    Ok(feed)
+    Ok((feed, warnings))
 }
 
 fn from_feed(body: &[u8], url: &Url, opts: &Options, kind: SourceKind) -> Result<Feed, Error> {
@@ -126,12 +150,12 @@ async fn from_scrape(
     html: &str,
     url: &Url,
     opts: &Options,
-) -> Result<Feed, Error> {
+) -> Result<(Feed, Vec<String>), Error> {
     let filter = same_host_filter(url, opts);
-    let mut items = parse_listing(html, url, opts.selector.as_deref())?;
+    let (mut items, warnings) = parse_listing(html, url, &opts.selectors)?;
     items.retain(|i| filter.keep_str(&i.id));
     enrich(client, url, &mut items).await;
-    Ok(Feed {
+    let feed = Feed {
         version: JSON_FEED_VERSION,
         title: page_title(html).unwrap_or_else(|| url.host_str().unwrap_or("").to_string()),
         home_page_url: Some(url.to_string()),
@@ -141,7 +165,8 @@ async fn from_scrape(
             source: SourceKind::Scrape,
             source_url: url.to_string(),
         },
-    })
+    };
+    Ok((feed, warnings))
 }
 
 async fn from_sitemap(
