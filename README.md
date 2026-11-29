@@ -22,6 +22,7 @@ html2feed [OPTIONS] <URL>
   -s, --selector <CSS>      scrape only links inside these elements
   -n, --limit <N>           max items [default: 100]
       --seen <FILE>         file containing item ids to drop, one per line (`-` for stdin)
+      --mark-seen           append the ids of the items output to the --seen file
       --force-scrape        ignore any real feed and scrape the feed from HTML
       --format <FORMAT>     json (default) or rss
 ```
@@ -42,11 +43,17 @@ Item ids are canonical URLs (or the source feed's own ids), so they stay the sam
 
 ### New items since the last run
 
-html2feed keeps no state. Pass it the ids you've already seen:
+html2feed keeps no state of its own. Pass it a file of the ids you've already seen, and `--mark-seen` appends the ids of the items it outputs to that file:
 
 ```sh
 touch ids.txt
-html2feed --seen ids.txt "$URL" | tee out.json | jq -r '.items[].id' >> ids.txt
+html2feed --seen ids.txt --mark-seen "$URL" > out.json
+```
+
+The ids are marked as soon as the feed is printed. To mark them only after your own processing succeeds, leave `--mark-seen` off and append them yourself:
+
+```sh
+html2feed --seen ids.txt "$URL" > out.json && process out.json && jq -r '.items[].id' out.json >> ids.txt
 ```
 
 ## Library
