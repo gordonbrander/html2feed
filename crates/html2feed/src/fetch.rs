@@ -1,5 +1,9 @@
-use crate::Error;
-use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
+use crate::{CacheValidators, Error};
+use reqwest::StatusCode;
+use reqwest::header::{
+    ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue, IF_MODIFIED_SINCE,
+    IF_NONE_MATCH, LAST_MODIFIED, USER_AGENT,
+};
 use std::io::Read;
 use std::time::Duration;
 use url::Url;
@@ -32,6 +36,18 @@ pub async fn get(
     client: &reqwest::Client,
     url: &Url,
 ) -> Result<(Url, Option<String>, Vec<u8>), Error> {
+    let (final_url, content_type, body, _) =
+        get_with(client, url, &CacheValidators::default()).await?;
+    Ok((final_url, content_type, body))
+}
+
+/// [`get`], made conditional by `cache_validators`, and returning the response's
+/// own. A 304 is [`Error::NotModified`].
+pub async fn get_with(
+    client: &reqwest::Client,
+    url: &Url,
+    cache_validators: &CacheValidators,
+) -> Result<(Url, Option<String>, Vec<u8>, CacheValidators), Error> {
     let http = |source| Error::Http {
         url: url.to_string(),
         source,
@@ -39,7 +55,19 @@ pub async fn get(
     let too_large = || Error::TooLarge {
         url: url.to_string(),
     };
-    let mut res = client.get(url.clone()).send().await.map_err(http)?;
+    let mut req = client.get(url.clone());
+    if let Some(v) = &cache_validators.etag {
+        req = req.header(IF_NONE_MATCH, v);
+    }
+    if let Some(v) = &cache_validators.last_modified {
+        req = req.header(IF_MODIFIED_SINCE, v);
+    }
+    let mut res = req.send().await.map_err(http)?;
+    if res.status() == StatusCode::NOT_MODIFIED {
+        return Err(Error::NotModified {
+            url: url.to_string(),
+        });
+    }
     if !res.status().is_success() {
         return Err(Error::Status {
             url: url.to_string(),
@@ -52,6 +80,16 @@ pub async fn get(
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(String::from);
+    let header = |name| {
+        res.headers()
+            .get(name)
+            .and_then(|v: &HeaderValue| v.to_str().ok())
+            .map(String::from)
+    };
+    let returned = CacheValidators {
+        etag: header(ETAG),
+        last_modified: header(LAST_MODIFIED),
+    };
     let mut body = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(http)? {
         if body.len() + chunk.len() > MAX_BODY {
@@ -73,7 +111,7 @@ pub async fn get(
         }
         body = out;
     }
-    Ok((final_url, content_type, body))
+    Ok((final_url, content_type, body, returned))
 }
 
 /// Decode HTML by the Content-Type charset, else UTF-8 (lossy).

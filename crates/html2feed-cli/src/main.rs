@@ -147,6 +147,7 @@ async fn main() -> ExitCode {
         seen,
         force_scrape: args.force_scrape,
         fail_empty: args.fail_empty,
+        ..Options::default()
     };
     match feed_for(&client(), &args.url, &opts).await {
         Ok((feed, warnings)) => {

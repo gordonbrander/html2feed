@@ -22,10 +22,10 @@ pub use self::rss::to_rss;
 pub use classify::{Kind, classify};
 pub use error::Error;
 pub use feed::{from_feed_rs, parse_feed};
-pub use fetch::{client, decode_html, get};
+pub use fetch::{client, decode_html, get, get_with};
 pub use filter::{Filter, canonical_url, glob_match, match_key};
 pub use html::{Selectors, discover_feed_links, page_title, parse_listing};
-pub use model::{Feed, Item, JSON_FEED_VERSION, Source, SourceKind};
+pub use model::{CacheValidators, Feed, Item, JSON_FEED_VERSION, Source, SourceKind};
 pub use sitemap::{
     Sitemap, SitemapRef, SitemapUrl, join_key, parse_lastmod, parse_sitemap,
     sitemap_urls_from_robots,
@@ -55,6 +55,9 @@ pub struct Options {
     /// Return [`Error::Empty`] when the source has no items, before seen ids
     /// are dropped.
     pub fail_empty: bool,
+    /// Validators from the last fetch of this URL ([`Source::cache_validators`]).
+    /// Sent on the first request only; a 304 is [`Error::NotModified`].
+    pub cache_validators: CacheValidators,
 }
 
 impl Default for Options {
@@ -67,6 +70,7 @@ impl Default for Options {
             seen: HashSet::new(),
             force_scrape: false,
             fail_empty: false,
+            cache_validators: CacheValidators::default(),
         }
     }
 }
@@ -96,9 +100,16 @@ pub async fn feed_for(
     // A sitemap drops seen ids as it crawls, so it reports whether it found
     // any item itself. The other paths keep seen items until `finish`.
     let mut sitemap_found = false;
-    let (final_url, content_type, body) = get(client, &url).await?;
+    let (final_url, content_type, body, cache_validators) =
+        get_with(client, &url, &opts.cache_validators).await?;
     let mut feed = match classify(content_type.as_deref(), &body) {
-        Kind::Feed => from_feed(&body, &final_url, opts, SourceKind::Feed)?,
+        // Only a feed's own validators say whether its items changed: a 304
+        // on a page says nothing of the feed it links to or the pages it lists.
+        Kind::Feed => {
+            let mut feed = from_feed(&body, &final_url, opts, SourceKind::Feed)?;
+            feed.source.cache_validators = cache_validators;
+            feed
+        }
         Kind::Sitemap => {
             let (feed, found) = from_sitemap(client, &body, &final_url, opts).await?;
             sitemap_found = found;
@@ -182,6 +193,7 @@ async fn from_scrape(
         source: Source {
             source: SourceKind::Scrape,
             source_url: url.to_string(),
+            cache_validators: CacheValidators::default(),
         },
     };
     Ok((feed, warnings))
@@ -245,6 +257,7 @@ async fn from_sitemap(
         source: Source {
             source: SourceKind::Sitemap,
             source_url: url.to_string(),
+            cache_validators: CacheValidators::default(),
         },
     };
     Ok((feed, found))
