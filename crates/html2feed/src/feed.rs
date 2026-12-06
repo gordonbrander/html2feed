@@ -1,5 +1,5 @@
 use crate::filter::canonical_url;
-use crate::model::{Feed, Item, JSON_FEED_VERSION, Source, SourceKind};
+use crate::model::{CacheValidators, Feed, Item, JSON_FEED_VERSION, Source, SourceKind};
 use crate::{Error, normalize_ws};
 use feed_rs::model::Link;
 use url::Url;
@@ -68,6 +68,7 @@ pub fn from_feed_rs(f: feed_rs::model::Feed, url: &Url) -> Feed {
         source: Source {
             source: SourceKind::Feed,
             source_url: url.to_string(),
+            validators: CacheValidators::default(),
         },
     }
 }

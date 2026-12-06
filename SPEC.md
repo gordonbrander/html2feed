@@ -10,7 +10,7 @@ crates/html2feed/             # lib
   src/lib.rs                  # Options, feed_for, re-exports
   src/model.rs                # Feed, Item, Source (serde → JSON Feed 1.1)
   src/error.rs                # Error
-  src/fetch.rs                # client(), get()
+  src/fetch.rs                # client(), get(), get_with()
   src/classify.rs             # Kind, classify()
   src/feed.rs                 # parse_feed() via feed-rs, from_feed_rs()
   src/html.rs                 # discover_feed_links(), parse_listing(), page_title()
@@ -77,6 +77,7 @@ pub struct Options {
     pub seen: HashSet<String>,       // item ids to drop
     pub force_scrape: bool,          // skip feed discovery on HTML pages
     pub fail_empty: bool,            // a source with no items is Error::Empty
+    pub validators: CacheValidators, // from the last fetch; a 304 is Error::NotModified
 }
 impl Default for Options { /* limit: 100, rest empty */ }
 
@@ -126,6 +127,14 @@ pub struct Item {
 pub struct Source {
     pub source: SourceKind,     // "feed" | "discovered" | "scrape" | "sitemap" (serde rename_all lowercase)
     pub source_url: String,     // the URL whose body produced the items
+    #[serde(skip_serializing_if = "CacheValidators::is_empty")]
+    pub validators: CacheValidators, // only when the URL itself was a feed
+}
+
+#[derive(Default, Serialize)]
+pub struct CacheValidators {
+    pub etag: Option<String>,          // ETag, sent back as If-None-Match
+    pub last_modified: Option<String>, // Last-Modified, sent back as If-Modified-Since
 }
 ```
 
@@ -150,6 +159,7 @@ pub enum Error {
     #[error("parsing sitemap {url}: {message}")]          Sitemap { url: String, message: String },
     #[error("invalid CSS selector {selector:?}: {message}")] InvalidSelector { selector: String, message: String },
     #[error("feed has no items")]                         Empty(Vec<String>), // only with fail_empty; holds the warnings so far
+    #[error("{url} not modified")]                        NotModified { url: String }, // only with validators: the server answered 304
 }
 ```
 
@@ -160,7 +170,7 @@ An empty `items` is success unless `fail_empty` is set. Every other message name
 `feed_for(client, url, opts)`:
 
 1. Parse `url` (`Url::parse`; only `http`/`https`, else `InvalidUrl`). Validate every selector in `opts.selectors` up front with `scraper::Selector::parse` (`InvalidSelector`), so a bad selector fails even if a feed is found.
-2. `get(url)` → `(final_url, content_type, bytes)`. `final_url` (after redirects) is the base for everything that follows.
+2. `get_with(url, opts.validators)` → `(final_url, content_type, bytes, validators)`. `final_url` (after redirects) is the base for everything that follows. A 304 is `NotModified`. Only this first request is conditional, and the validators it returns are kept in `Source::validators` only on the `Feed` path: a page's validators say nothing about the feed it links to or the pages and sitemaps it leads to.
 3. `classify(content_type, bytes)`:
    - `Html` → step 4. `Sitemap` → step 6. `Feed` → step 5 with `SourceKind::Feed`.
 4. **HTML.** Decode (see Fetching).
@@ -364,7 +374,11 @@ Items from a sitemap: `canonical_url(loc, sitemap_url)`, dedupe, filter, then st
 - `timeout(30s)`; default redirects; gzip/brotli/deflate via reqwest features.
 - No retries. No rate limiting beyond sitemap concurrency 5. Callers who want more wrap `feed_for` or configure their own client.
 
-`get(client, url) -> Result<(Url, Option<String>, Vec<u8>)>`:
+`get(client, url) -> Result<(Url, Option<String>, Vec<u8>)>`: `get_with` with no validators.
+
+`get_with(client, url, validators) -> Result<(Url, Option<String>, Vec<u8>, CacheValidators)>`:
+- Sends `If-None-Match` / `If-Modified-Since` for whichever validators are set, and returns the response's `ETag` / `Last-Modified` verbatim.
+- 304 → `NotModified`, checked before the 2xx check.
 - Non-2xx → `Status`. Read with `response.chunk()` and stop at 20 MiB → `TooLarge` (protects against unbounded bodies; a hard limit, not configurable).
 - If the body starts with `1f 8b`, gunzip with `flate2::read::GzDecoder`, same 20 MiB cap on output (`.take()`).
 

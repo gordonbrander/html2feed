@@ -48,7 +48,7 @@ fn el(s: &mut String, tag: &str, text: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Item, JSON_FEED_VERSION, Source, SourceKind};
+    use crate::model::{CacheValidators, Item, JSON_FEED_VERSION, Source, SourceKind};
     use crate::parse_feed;
     use url::Url;
 
@@ -83,6 +83,7 @@ mod tests {
             source: Source {
                 source: SourceKind::Scrape,
                 source_url: "https://a.com/".into(),
+                validators: CacheValidators::default(),
             },
         };
         let xml = to_rss(&feed);

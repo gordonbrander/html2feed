@@ -198,6 +198,8 @@ let (feed, warnings) = html2feed::feed_for(&html2feed::client(), "https://exampl
 println!("{}", serde_json::to_string(&feed)?);
 ```
 
+To poll a feed cheaply, keep `feed.source.validators` (the feed's `ETag` and `Last-Modified`) and pass them back as `Options::validators` next time. If the feed has not changed, the server answers 304 and `feed_for` returns `Error::NotModified` without downloading it. Validators are only returned when the URL is itself a feed.
+
 The steps behind `feed_for` are pure functions, exported for callers who bring their own HTTP client or cached pages: `classify`, `parse_feed`, `discover_feed_links`, `parse_listing`, `parse_sitemap`, `Filter`, `glob_match`, `finish` and `to_rss`.
 
 ## Development

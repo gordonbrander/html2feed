@@ -1,6 +1,6 @@
-use html2feed::{Error, Feed, Options, Selectors, SourceKind, client, feed_for};
+use html2feed::{CacheValidators, Error, Feed, Options, Selectors, SourceKind, client, feed_for};
 use std::io::Write;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -118,6 +118,85 @@ async fn html_with_alternate_is_discovered() {
     assert_eq!(feed.source.source, SourceKind::Discovered);
     assert_eq!(feed.source.source_url, format!("{}/rss.xml", server.uri()));
     assert_eq!(feed.items.len(), 3);
+}
+
+const ETAG: &str = "\"v1\"";
+const LAST_MODIFIED: &str = "Sat, 05 Dec 2026 15:32:42 GMT";
+
+/// Serve `body` at `at` with an ETag and a Last-Modified.
+async fn serve_validated(server: &MockServer, at: &str, body: Vec<u8>, content_type: &str) {
+    Mock::given(method("GET"))
+        .and(path(at))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(body, content_type)
+                .insert_header("etag", ETAG)
+                .insert_header("last-modified", LAST_MODIFIED),
+        )
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn feed_response_validators_are_returned() {
+    let server = MockServer::start().await;
+    serve_validated(
+        &server,
+        "/rss.xml",
+        fixture("rss2.xml"),
+        "application/rss+xml",
+    )
+    .await;
+    let feed = run(&server, "/rss.xml", &Options::default()).await.unwrap();
+    assert_eq!(
+        feed.source.validators,
+        CacheValidators {
+            etag: Some(ETAG.into()),
+            last_modified: Some(LAST_MODIFIED.into()),
+        }
+    );
+}
+
+#[tokio::test]
+async fn matching_etag_is_not_modified() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rss.xml"))
+        .and(header("if-none-match", ETAG))
+        // wiremock splits header values on commas, and a date has one.
+        .and(header_exists("if-modified-since"))
+        .respond_with(ResponseTemplate::new(304))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let opts = Options {
+        validators: CacheValidators {
+            etag: Some(ETAG.into()),
+            last_modified: Some(LAST_MODIFIED.into()),
+        },
+        ..Options::default()
+    };
+    let err = run(&server, "/rss.xml", &opts).await.unwrap_err();
+    assert!(matches!(err, Error::NotModified { .. }), "{err}");
+}
+
+#[tokio::test]
+async fn discovered_feed_has_no_validators() {
+    let server = MockServer::start().await;
+    serve_validated(&server, "/blog", fixture("alternate.html"), "text/html").await;
+    serve_validated(
+        &server,
+        "/rss.xml",
+        fixture("rss2.xml"),
+        "application/rss+xml",
+    )
+    .await;
+    let feed = run(&server, "/blog", &Options::default()).await.unwrap();
+    assert_eq!(feed.source.source, SourceKind::Discovered);
+    assert!(
+        feed.source.validators.is_empty(),
+        "a page's validators say nothing of its feed"
+    );
 }
 
 #[tokio::test]

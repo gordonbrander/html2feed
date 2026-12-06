@@ -55,4 +55,11 @@ pub enum Error {
     /// warnings gathered on the way, which usually say why.
     #[error("feed has no items")]
     Empty(Vec<String>),
+    /// The server answered 304 to [`Options::validators`](crate::Options::validators):
+    /// nothing changed since the fetch that gave them.
+    #[error("{url} not modified")]
+    NotModified {
+        /// The URL asked for.
+        url: String,
+    },
 }
