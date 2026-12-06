@@ -159,7 +159,7 @@ pub enum Error {
     #[error("parsing sitemap {url}: {message}")]          Sitemap { url: String, message: String },
     #[error("invalid CSS selector {selector:?}: {message}")] InvalidSelector { selector: String, message: String },
     #[error("feed has no items")]                         Empty(Vec<String>), // only with fail_empty; holds the warnings so far
-    #[error("{url} not modified")]                        NotModified { url: String }, // only with validators: the server answered 304
+    #[error("{url} not modified")]                        NotModified { url: String }, // only with cache_validators: the server answered 304
 }
 ```
 
