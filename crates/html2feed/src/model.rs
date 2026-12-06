@@ -57,11 +57,11 @@ pub struct Source {
     /// The response's cache validators, for a conditional request next
     /// time. Set only when the URL itself was a feed.
     #[serde(skip_serializing_if = "CacheValidators::is_empty")]
-    pub validators: CacheValidators,
+    pub cache_validators: CacheValidators,
 }
 
 /// A response's `ETag` and `Last-Modified` headers, verbatim. Sent back in
-/// [`Options::validators`](crate::Options::validators), they turn the next
+/// [`Options::cache_validators`](crate::Options::cache_validators), they turn the next
 /// fetch into a conditional request, which is [`Error::NotModified`](crate::Error::NotModified)
 /// when nothing changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -116,7 +116,7 @@ mod tests {
             source: Source {
                 source: SourceKind::Scrape,
                 source_url: "https://www.anthropic.com/research".into(),
-                validators: CacheValidators::default(),
+                cache_validators: CacheValidators::default(),
             },
         };
         assert_eq!(

@@ -83,7 +83,7 @@ mod tests {
             source: Source {
                 source: SourceKind::Scrape,
                 source_url: "https://a.com/".into(),
-                validators: CacheValidators::default(),
+                cache_validators: CacheValidators::default(),
             },
         };
         let xml = to_rss(&feed);

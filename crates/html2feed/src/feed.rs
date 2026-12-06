@@ -68,7 +68,7 @@ pub fn from_feed_rs(f: feed_rs::model::Feed, url: &Url) -> Feed {
         source: Source {
             source: SourceKind::Feed,
             source_url: url.to_string(),
-            validators: CacheValidators::default(),
+            cache_validators: CacheValidators::default(),
         },
     }
 }

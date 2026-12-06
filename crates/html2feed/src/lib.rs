@@ -55,9 +55,9 @@ pub struct Options {
     /// Return [`Error::Empty`] when the source has no items, before seen ids
     /// are dropped.
     pub fail_empty: bool,
-    /// Validators from the last fetch of this URL ([`Source::validators`]).
+    /// Validators from the last fetch of this URL ([`Source::cache_validators`]).
     /// Sent on the first request only; a 304 is [`Error::NotModified`].
-    pub validators: CacheValidators,
+    pub cache_validators: CacheValidators,
 }
 
 impl Default for Options {
@@ -70,7 +70,7 @@ impl Default for Options {
             seen: HashSet::new(),
             force_scrape: false,
             fail_empty: false,
-            validators: CacheValidators::default(),
+            cache_validators: CacheValidators::default(),
         }
     }
 }
@@ -100,14 +100,14 @@ pub async fn feed_for(
     // A sitemap drops seen ids as it crawls, so it reports whether it found
     // any item itself. The other paths keep seen items until `finish`.
     let mut sitemap_found = false;
-    let (final_url, content_type, body, validators) =
-        get_with(client, &url, &opts.validators).await?;
+    let (final_url, content_type, body, cache_validators) =
+        get_with(client, &url, &opts.cache_validators).await?;
     let mut feed = match classify(content_type.as_deref(), &body) {
         // Only a feed's own validators say whether its items changed: a 304
         // on a page says nothing of the feed it links to or the pages it lists.
         Kind::Feed => {
             let mut feed = from_feed(&body, &final_url, opts, SourceKind::Feed)?;
-            feed.source.validators = validators;
+            feed.source.cache_validators = cache_validators;
             feed
         }
         Kind::Sitemap => {
@@ -193,7 +193,7 @@ async fn from_scrape(
         source: Source {
             source: SourceKind::Scrape,
             source_url: url.to_string(),
-            validators: CacheValidators::default(),
+            cache_validators: CacheValidators::default(),
         },
     };
     Ok((feed, warnings))
@@ -257,7 +257,7 @@ async fn from_sitemap(
         source: Source {
             source: SourceKind::Sitemap,
             source_url: url.to_string(),
-            validators: CacheValidators::default(),
+            cache_validators: CacheValidators::default(),
         },
     };
     Ok((feed, found))

@@ -77,7 +77,7 @@ pub struct Options {
     pub seen: HashSet<String>,       // item ids to drop
     pub force_scrape: bool,          // skip feed discovery on HTML pages
     pub fail_empty: bool,            // a source with no items is Error::Empty
-    pub validators: CacheValidators, // from the last fetch; a 304 is Error::NotModified
+    pub cache_validators: CacheValidators, // from the last fetch; a 304 is Error::NotModified
 }
 impl Default for Options { /* limit: 100, rest empty */ }
 
@@ -128,7 +128,7 @@ pub struct Source {
     pub source: SourceKind,     // "feed" | "discovered" | "scrape" | "sitemap" (serde rename_all lowercase)
     pub source_url: String,     // the URL whose body produced the items
     #[serde(skip_serializing_if = "CacheValidators::is_empty")]
-    pub validators: CacheValidators, // only when the URL itself was a feed
+    pub cache_validators: CacheValidators, // only when the URL itself was a feed
 }
 
 #[derive(Default, Serialize)]
@@ -170,7 +170,7 @@ An empty `items` is success unless `fail_empty` is set. Every other message name
 `feed_for(client, url, opts)`:
 
 1. Parse `url` (`Url::parse`; only `http`/`https`, else `InvalidUrl`). Validate every selector in `opts.selectors` up front with `scraper::Selector::parse` (`InvalidSelector`), so a bad selector fails even if a feed is found.
-2. `get_with(url, opts.validators)` → `(final_url, content_type, bytes, validators)`. `final_url` (after redirects) is the base for everything that follows. A 304 is `NotModified`. Only this first request is conditional, and the validators it returns are kept in `Source::validators` only on the `Feed` path: a page's validators say nothing about the feed it links to or the pages and sitemaps it leads to.
+2. `get_with(url, opts.cache_validators)` → `(final_url, content_type, bytes, cache_validators)`. `final_url` (after redirects) is the base for everything that follows. A 304 is `NotModified`. Only this first request is conditional, and the validators it returns are kept in `Source::cache_validators` only on the `Feed` path: a page's validators say nothing about the feed it links to or the pages and sitemaps it leads to.
 3. `classify(content_type, bytes)`:
    - `Html` → step 4. `Sitemap` → step 6. `Feed` → step 5 with `SourceKind::Feed`.
 4. **HTML.** Decode (see Fetching).
@@ -376,7 +376,7 @@ Items from a sitemap: `canonical_url(loc, sitemap_url)`, dedupe, filter, then st
 
 `get(client, url) -> Result<(Url, Option<String>, Vec<u8>)>`: `get_with` with no validators.
 
-`get_with(client, url, validators) -> Result<(Url, Option<String>, Vec<u8>, CacheValidators)>`:
+`get_with(client, url, cache_validators) -> Result<(Url, Option<String>, Vec<u8>, CacheValidators)>`:
 - Sends `If-None-Match` / `If-Modified-Since` for whichever validators are set, and returns the response's `ETag` / `Last-Modified` verbatim.
 - 304 → `NotModified`, checked before the 2xx check.
 - Non-2xx → `Status`. Read with `response.chunk()` and stop at 20 MiB → `TooLarge` (protects against unbounded bodies; a hard limit, not configurable).

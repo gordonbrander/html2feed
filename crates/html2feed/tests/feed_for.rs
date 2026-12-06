@@ -149,7 +149,7 @@ async fn feed_response_validators_are_returned() {
     .await;
     let feed = run(&server, "/rss.xml", &Options::default()).await.unwrap();
     assert_eq!(
-        feed.source.validators,
+        feed.source.cache_validators,
         CacheValidators {
             etag: Some(ETAG.into()),
             last_modified: Some(LAST_MODIFIED.into()),
@@ -170,7 +170,7 @@ async fn matching_etag_is_not_modified() {
         .mount(&server)
         .await;
     let opts = Options {
-        validators: CacheValidators {
+        cache_validators: CacheValidators {
             etag: Some(ETAG.into()),
             last_modified: Some(LAST_MODIFIED.into()),
         },
@@ -194,7 +194,7 @@ async fn discovered_feed_has_no_validators() {
     let feed = run(&server, "/blog", &Options::default()).await.unwrap();
     assert_eq!(feed.source.source, SourceKind::Discovered);
     assert!(
-        feed.source.validators.is_empty(),
+        feed.source.cache_validators.is_empty(),
         "a page's validators say nothing of its feed"
     );
 }

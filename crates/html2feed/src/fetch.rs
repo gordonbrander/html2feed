@@ -41,12 +41,12 @@ pub async fn get(
     Ok((final_url, content_type, body))
 }
 
-/// [`get`], made conditional by `validators`, and returning the response's
+/// [`get`], made conditional by `cache_validators`, and returning the response's
 /// own. A 304 is [`Error::NotModified`].
 pub async fn get_with(
     client: &reqwest::Client,
     url: &Url,
-    validators: &CacheValidators,
+    cache_validators: &CacheValidators,
 ) -> Result<(Url, Option<String>, Vec<u8>, CacheValidators), Error> {
     let http = |source| Error::Http {
         url: url.to_string(),
@@ -56,10 +56,10 @@ pub async fn get_with(
         url: url.to_string(),
     };
     let mut req = client.get(url.clone());
-    if let Some(v) = &validators.etag {
+    if let Some(v) = &cache_validators.etag {
         req = req.header(IF_NONE_MATCH, v);
     }
-    if let Some(v) = &validators.last_modified {
+    if let Some(v) = &cache_validators.last_modified {
         req = req.header(IF_MODIFIED_SINCE, v);
     }
     let mut res = req.send().await.map_err(http)?;
